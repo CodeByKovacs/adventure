@@ -15,6 +15,19 @@
   .hidden{display:none !important}
   #hud{position:absolute;left:calc(var(--u)*3);top:calc(var(--u)*3);right:calc(var(--u)*3);
     font-size:calc(var(--u)*2.6);line-height:1.7;text-shadow:calc(var(--u)*.4) calc(var(--u)*.4) 0 #000;pointer-events:none}
+  #tracker{display:inline-flex;align-items:center;gap:calc(var(--u)*2.4);background:#14102acc;border:calc(var(--u)*.6) solid #f4e7b0;padding:calc(var(--u)*1.6) calc(var(--u)*2.4)}
+  #moonc{width:calc(var(--u)*9);height:calc(var(--u)*9);image-rendering:pixelated;flex:none}
+  #trDay{color:#ffe66b;font-size:calc(var(--u)*2.8)}
+  #trMoon,#trPart{color:#cfc8e8;font-size:max(8px,calc(var(--u)*2));margin-top:calc(var(--u)*.8)}
+  #trBar{position:relative;margin-top:calc(var(--u)*1.6);height:calc(var(--u)*2);width:calc(var(--u)*38);border:calc(var(--u)*.4) solid #f4e7b0;
+    background:linear-gradient(90deg,#7ec8f0 0%,#7ec8f0 68%,#f0a060 74.5%,#2a2a60 75%,#2a2a60 100%)}
+  #trMark{position:absolute;top:calc(var(--u)*-1.2);width:calc(var(--u)*1.2);height:calc(var(--u)*4.4);background:#fff;transform:translateX(-50%);box-shadow:0 0 0 calc(var(--u)*.4) #14102a}
+  #badge{position:absolute;top:calc(var(--u)*3);left:50%;transform:translateX(-50%);background:#14102af5;border:calc(var(--u)*.8) solid #ffe66b;color:#ffe66b;
+    padding:calc(var(--u)*2) calc(var(--u)*3.4);font-size:calc(var(--u)*2.6);white-space:nowrap;pointer-events:none;z-index:5}
+  .bgrid{display:grid;grid-template-columns:1fr 1fr;gap:calc(var(--u)*1.6);margin-top:calc(var(--u)*1.4)}
+  .bd{opacity:.38;border:calc(var(--u)*.4) solid #5a5478;padding:calc(var(--u)*1.2) calc(var(--u)*1.8);line-height:1.5}
+  .bd.on{opacity:1;border-color:#ffe66b}
+  .bd small{display:block;font-size:max(8px,calc(var(--u)*1.8));color:#cfc8e8}
   #hud .obj{margin-top:calc(var(--u)*1);color:#ffe9a0;font-size:calc(var(--u)*2.2)}
   #toast{position:absolute;top:calc(var(--u)*24);left:50%;transform:translateX(-50%);background:#14102aee;border:calc(var(--u)*.7) solid #f4e7b0;
     padding:calc(var(--u)*2) calc(var(--u)*3);font-size:calc(var(--u)*2.6);opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap}
@@ -50,7 +63,19 @@
 <body>
 <div id="stage"><div id="game">
   <canvas id="c"></canvas>
-  <div id="hud"></div>
+  <div id="hud">
+    <div id="tracker">
+      <canvas id="moonc" width="9" height="9"></canvas>
+      <div>
+        <div id="trDay"></div>
+        <div id="trMoon"></div>
+        <div id="trBar"><div id="trMark"></div></div>
+        <div id="trPart"></div>
+      </div>
+    </div>
+    <div class="obj" id="trObj"></div>
+  </div>
+  <div id="badge" class="hidden"></div>
   <div id="toast"></div>
   <div id="tip" class="bubble hidden"><span class="k">E</span><span id="tipl"></span></div>
   <div id="emB" class="bubble em hidden"></div><div id="emP" class="bubble em hidden"></div>
@@ -123,7 +148,8 @@ const sfx = {
 /* ---------- save data ---------- */
 const SAVE_KEY = 'littleboar_save_v1';
 const newState = () => ({
-  introDone: false, day: 1,
+  introDone: false, day: 1, t: 0.70,
+  stats: { digs: 0, slept: 0, nights: 0, fullMoon: false, darkNight: false }, badges: {},
   items: { berries: 0, bugs: 0, worms: 0, truffles: 0, apples: 0, gears: 0 },
   sniff: 1, sniffXp: 0, wisdom: 0,
   q: { bramble: 0, olwin: 0, rusty: 0 },
@@ -139,9 +165,57 @@ function save() {
 function loadSave() {
   try {
     const d = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
-    if (d && d.introDone) { const n = newState(); return Object.assign(n, d, { items: Object.assign(n.items, d.items) }); }
+    if (d && d.introDone) { const n = newState(); return Object.assign(n, d, { items: Object.assign(n.items, d.items), stats: Object.assign(n.stats, d.stats || {}), badges: Object.assign({}, d.badges || {}), t: d.t === undefined ? 0 : d.t }); }
   } catch (e) {}
   return null;
+}
+
+/* ---------- time of day & moon ---------- */
+const DAY_SECONDS = 360;          // real seconds in one in-game day. A night is exactly 1/4 of it (90 s at 360).
+const NIGHT_START = 0.75;         // day runs from sunrise (0) ... night starts at 0.75 ... next sunrise (1)
+const MOON_DAYS = 28;             // full moon cycle, day 1 = new moon
+const MOON_MIN_BRIGHT = 0.03;     // night brightness (share of daylight) at new moon: objects barely visible
+const MOON_MAX_BRIGHT = 0.15;     // night brightness at full moon: about 15% of daylight
+const LANTERN_RADIUS = 46;        // Puki's little night light (set to 0 to switch it off)
+const MOON_NAMES = ['New moon', 'Waxing crescent', 'First quarter', 'Waxing gibbous', 'Full moon', 'Waning gibbous', 'Last quarter', 'Waning crescent'];
+const moonPhaseIdx = day => (day - 1) % MOON_DAYS;                                   // 0 = new, 14 = full
+const moonIllum = day => (1 - Math.cos(2 * Math.PI * moonPhaseIdx(day) / MOON_DAYS)) / 2;
+const moonBright = day => MOON_MIN_BRIGHT + (MOON_MAX_BRIGHT - MOON_MIN_BRIGHT) * moonIllum(day);
+const moonName = p => MOON_NAMES[Math.floor((p + 1.75) / 3.5) % 8];
+function nightFactor(t) {        // 0 by day, ramps up/down over 15% of the night at each end, 1 in the middle
+  if (t < NIGHT_START) return 0;
+  const u = (t - NIGHT_START) / (1 - NIGHT_START);
+  return clamp(Math.min(u, 1 - u) / 0.15, 0, 1);
+}
+function duskAmt(t) {            // warm orange glow around dusk and dawn
+  if (t >= .70 && t < NIGHT_START) return (t - .70) / .05;
+  if (t >= NIGHT_START && t < .7875) return 1 - (t - NIGHT_START) / .0375;
+  if (t >= .9625) return (t - .9625) / .0375;
+  if (t < .05) return 1 - t / .05;
+  return 0;
+}
+function periodName(t) { return t >= NIGHT_START ? 'Night' : t < .06 ? 'Sunrise' : t < .30 ? 'Morning' : t < .50 ? 'Midday' : t < .70 ? 'Afternoon' : 'Evening'; }
+const nightAlpha = () => S.introDone ? 1 - moonBright(S.day) : 0.86;     // how black the night overlay gets
+function newDay(slept) {
+  S.day++; S.t = 0; S.apples = {}; S.berries = {};
+  if (slept) S.stats.slept++; else S.stats.nights++;       // waking naturally means you stayed up all night
+  toast(`Day ${S.day} begins - the berries and apples have grown back!`, 3400);
+}
+function advanceTime(d) {
+  const was = S.t; S.t += d;
+  if (S.t >= 1) { const left = S.t - 1; newDay(false); S.t = left; }
+  else if (was < NIGHT_START && S.t >= NIGHT_START) toast(`Night falls... ${moonName(moonPhaseIdx(S.day))}`, 3000);
+  if (S.t >= NIGHT_START) { if (moonPhaseIdx(S.day) === 14) S.stats.fullMoon = true; if (moonIllum(S.day) < .06) S.stats.darkNight = true; }
+}
+let lastMoonDrawn = -1;
+function drawMoonIcon(p) {
+  const g = $('moonc').getContext('2d'); g.clearRect(0, 0, 9, 9);
+  const k = Math.cos(2 * Math.PI * p / MOON_DAYS), r = 4, waxing = p < MOON_DAYS / 2;
+  for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) {
+    if (Math.hypot(x, y) > r + .35) continue;
+    const w = Math.sqrt(Math.max(0, r * r - y * y)), lit = waxing ? x > w * k : x < -w * k;
+    g.fillStyle = lit ? '#f6f0cf' : '#34345c'; g.fillRect(x + 4, y + 4, 1, 1);
+  }
 }
 
 /* ---------- world generation (same forest every time) ---------- */
@@ -493,16 +567,17 @@ async function talkPuki() {
   if (S.items.gears > 0 && S.items.gears < 3) await say('Puki', `*counts gears: ${S.items.gears} of 3*`, 520);
   mode = 'play';
 }
-async function sleepHome() {
-  mode = 'dialog'; const c = await choose(['Sleep until morning', 'Not yet'], 'Little Boar\'s cosy home.');
+async function sleepHome() {      // optional, only at home, always lasts until the next sunrise
+  mode = 'dialog';
+  const c = await choose(['Sleep until sunrise', 'Not yet'], `Little Boar's cosy home. Sleeping lasts until the next sunrise (day ${S.day + 1}).`);
   if (c === 0) {
-    mode = 'cutscene'; await fadeOut(); S.day++; S.apples = {}; S.berries = {};
-    await wait(500); await fadeIn(); toast(`Day ${S.day} — the berries and apples have grown back!`, 3000); save();
+    mode = 'cutscene'; await fadeOut(); newDay(true); dark = darkT = 0; save();
+    await wait(500); await fadeIn();
   }
   mode = 'play';
 }
 async function digSpot() {
-  busy = true; mode = 'cutscene'; boar.digging = true; boar.dir = 'right';
+  busy = true; S.stats.digs++; mode = 'cutscene'; boar.digging = true; boar.dir = 'right';
   for (let i = 0; i < 5; i++) { sfx.dig(); burst(boar.x + 6, boar.y - 2, 4, ['#7c5533', '#664428', '#8a6a44'], 30); await wait(240); }
   boar.digging = false; const r = Math.random();
   if (r < .08) { S.items.truffles++; sfx.ding(); toast('🍄 A truffle!! Lucky boar!'); }
@@ -512,7 +587,7 @@ async function digSpot() {
 }
 async function tryDig() {
   if (busy || mode !== 'play') return;
-  busy = true; mode = 'cutscene'; boar.digging = true;
+  busy = true; S.stats.digs++; mode = 'cutscene'; boar.digging = true;
   for (let i = 0; i < 4; i++) { sfx.dig(); burst(boar.x + (boar.dir === 'left' ? -6 : 6), boar.y - 2, 3, ['#4a7a3a', '#7c5533'], 28); await wait(230); }
   boar.digging = false;
   const b = buried.find(b => !S.found[b.id] && Math.hypot(b.x - boar.x, b.y - boar.y) < 18 && (b.kind !== 'stash' || S.q.rusty >= 1));
@@ -611,7 +686,7 @@ async function endIntro() {
   await say('Little Boar', 'Home sweet home! Thank you for the light, Puki.');
   puki.dir = 'right'; await say('Puki', 'Night, little boar.', 520);
   await fadeOut();
-  S.introDone = true; dark = darkT = 0; dusk = 0; puki.bulb = false;
+  S.introDone = true; S.day = 2; S.t = 0; S.apples = {}; S.berries = {}; dark = darkT = 0; dusk = 1; puki.bulb = false;
   boar.x = doorX + 2; boar.y = doorY + 14; boar.dir = 'down'; puki.x = boar.x - 18; puki.y = boar.y + 2; puki.dir = 'down';
   cam.x = clamp(boar.x - W / 2, 0, MW * T - W); cam.y = clamp(boar.y - H / 2, 0, MH * T - H);
   await wait(600);
@@ -622,28 +697,35 @@ async function endIntro() {
 function continueGame() {
   const d = loadSave(); if (!d) return newGame();
   S = d; applyBridge(); $('title').classList.add('hidden');
-  dark = darkT = 0; dusk = 0; lights.length = 0;
+  dark = darkT = nightFactor(S.t); dusk = duskAmt(S.t); lights.length = 0;
   boar.x = S.px; boar.y = S.py; boar.digging = false; boar.scared = false;
   puki.visible = true; puki.follow = true; puki.bulb = false; puki.x = boar.x - 18; puki.y = boar.y + 2;
   cam.x = clamp(boar.x - W / 2, 0, MW * T - W); cam.y = clamp(boar.y - H / 2, 0, MH * T - H);
-  mode = 'play'; toast('Welcome back, little boar!');
+  mode = 'play'; const got = checkBadges(true);
+  toast(got ? `Welcome back! 🏅 ${got} badge${got > 1 ? 's' : ''} earned so far - see your journal (Tab)` : 'Welcome back, little boar!', got ? 4500 : 2200);
 }
 
 /* ---------- journal ---------- */
 const heartsOf = id => { const done = S.q[id] >= (id === 'rusty' ? 3 : 2); return Math.min(5, (S.q[id] > 0 ? 1 : 0) + (done ? 2 : 0) + Math.floor(S.chats[id] / 2)); };
 function toggleJournal() {
   journalOpen = !journalOpen; const j = $('journal'); j.classList.toggle('hidden', !journalOpen); if (!journalOpen) return;
+  j.scrollTop = 0;
   const hs = id => '♥'.repeat(heartsOf(id)) + '♡'.repeat(5 - heartsOf(id));
-  const I = S.items;
-  j.innerHTML = `<h2>Journal — day ${S.day}</h2>
-   <div>Wisdom: ${'★'.repeat(Math.min(6, S.wisdom))}${'☆'.repeat(Math.max(0, 6 - S.wisdom))} &nbsp; Nose level: ${S.sniff}</div>
-   <div>🫐 ${I.berries} &nbsp; 🪱 ${I.worms} &nbsp; 🐛 ${I.bugs} &nbsp; 🍄 ${I.truffles} &nbsp; 🍎 ${I.apples} &nbsp; ⚙ ${I.gears}/3</div><br>
+  const I = S.items, p = moonPhaseIdx(S.day), got = BADGES.filter(b => S.badges[b.id]).length;
+  j.innerHTML = `<h2>Journal</h2>
+   <div>Day ${S.day} &middot; ${periodName(S.t)} &middot; Moon: ${moonName(p)} (${p + 1}/${MOON_DAYS})</div>
+   <div>Wisdom: ${'★'.repeat(Math.min(6, S.wisdom))}${'☆'.repeat(Math.max(0, 6 - S.wisdom))} &nbsp; Nose level: ${S.sniff}</div><br>
+   <div>Collection</div>
+   <div>🫐 Blueberries ${I.berries} &nbsp; 🪱 Worms ${I.worms} &nbsp; 🐛 Bugs ${I.bugs}</div>
+   <div>🍄 Truffles ${I.truffles} &nbsp; 🍎 Apples ${I.apples} &nbsp; ⚙ Gears ${I.gears}/3</div><br>
    <div>Friends</div>
    <div>Bramble the hedgehog &nbsp; ${hs('bramble')}</div>
    <div>Olwin the owl &nbsp; ${hs('olwin')}</div>
    <div>Rusty the fox &nbsp; ${hs('rusty')}</div><br>
    <div>Goal: ${objective()}</div><br>
-   <div style="color:#aaa">Press Tab to close. Chatting with friends makes them like you more!</div>`;
+   <div>Badges &nbsp; ${got}/${BADGES.length}</div>
+   <div class="bgrid">${BADGES.map(b => `<div class="bd${S.badges[b.id] ? ' on' : ''}">${b.icon} ${b.name}<small>${b.desc}</small></div>`).join('')}</div><br>
+   <div style="color:#aaa">Tab closes the journal (arrows scroll). Chatting with friends makes them like you more!</div>`;
 }
 function objective() {
   if (!S.introDone) return 'Walk home with Puki.';
@@ -657,9 +739,49 @@ function objective() {
   return o.length ? o.join('  •  ') : 'Explore the forest and meet your neighbours!';
 }
 function renderHud() {
-  if (mode === 'title') { $('hud').innerHTML = ''; return; }
-  const I = S.items;
-  $('hud').innerHTML = `<div>🫐${I.berries} 🪱${I.worms} 🐛${I.bugs} 🍄${I.truffles} 🍎${I.apples} ⚙${I.gears}/3</div><div class="obj">${objective()}</div>`;
+  const hud = $('hud');
+  if (mode === 'title') { hud.classList.add('hidden'); return; }
+  hud.classList.remove('hidden');
+  const p = moonPhaseIdx(S.day);
+  $('trDay').textContent = `Day ${S.day}`;
+  $('trMoon').textContent = `${moonName(p)} · ${p + 1}/${MOON_DAYS}`;
+  $('trPart').textContent = periodName(S.t);
+  $('trMark').style.left = (S.t * 100).toFixed(1) + '%';
+  $('trObj').textContent = objective();
+  if (lastMoonDrawn !== p) { lastMoonDrawn = p; drawMoonIcon(p); }
+  if (mode === 'play') checkBadges();
+}
+
+/* ---------- badges ---------- */
+const BADGES = [
+  { id: 'prologue', icon: '💡', name: 'Bright Idea', desc: 'Follow the flashes and get home safely with Puki.', test: () => S.introDone },
+  { id: 'ch1', icon: '📖', name: 'Chapter 1 Complete', desc: 'Fix the old bridge and finish chapter 1.', test: () => S.bridge },
+  { id: 'bramble', icon: '🥧', name: 'Pie Helper', desc: 'Bring Bramble his apples.', test: () => S.q.bramble >= 2 },
+  { id: 'olwin', icon: '🦉', name: 'Wise Little Boar', desc: "Solve Olwin's riddle.", test: () => S.q.olwin >= 2 },
+  { id: 'rusty', icon: '🦊', name: 'Good Sport', desc: "Find Rusty's buried treasure.", test: () => S.q.rusty >= 3 },
+  { id: 'bff', icon: '💛', name: 'Best Friend', desc: 'Earn 5 hearts with a neighbour.', test: () => ['bramble', 'olwin', 'rusty'].some(id => heartsOf(id) >= 5) },
+  { id: 'truffle', icon: '🍄', name: 'Truffle Hunter', desc: 'Find 3 truffles.', test: () => S.items.truffles >= 3 },
+  { id: 'berries', icon: '🫐', name: 'Berry Lover', desc: 'Eat 20 blueberries.', test: () => S.items.berries >= 20 },
+  { id: 'digger', icon: '🪱', name: 'Master Digger', desc: 'Dig 15 times.', test: () => S.stats.digs >= 15 },
+  { id: 'nose', icon: '👃', name: 'Super Sniffer', desc: 'Sharpen your nose to level 3.', test: () => S.sniff >= 3 },
+  { id: 'sleep', icon: '😴', name: 'Sweet Dreams', desc: 'Sleep at home for the first time.', test: () => S.stats.slept >= 1 },
+  { id: 'owl', icon: '🌙', name: 'Night Owl', desc: 'Stay up all night and see the sunrise.', test: () => S.stats.nights >= 1 },
+  { id: 'dark', icon: '🌑', name: 'Into the Dark', desc: 'Be out in the forest on a nearly moonless night.', test: () => S.stats.darkNight },
+  { id: 'full', icon: '🌕', name: 'Moonlit Walk', desc: 'Be out in the forest on a full-moon night.', test: () => S.stats.fullMoon },
+  { id: 'week', icon: '📅', name: 'A Week in the Forest', desc: 'Reach day 8.', test: () => S.day >= 8 },
+  { id: 'cycle', icon: '🔄', name: 'Full Moon Cycle', desc: 'Live through a whole moon cycle (28 days).', test: () => S.day >= 29 }
+];
+const badgeQ = []; let badgeBusy = false;
+function popBadge() {
+  if (badgeBusy || !badgeQ.length) return; badgeBusy = true;
+  const b = badgeQ.shift(), el = $('badge'); el.textContent = `${b.icon} Badge unlocked: ${b.name}`; el.classList.remove('hidden'); sfx.yay();
+  setTimeout(() => { el.classList.add('hidden'); setTimeout(() => { badgeBusy = false; popBadge(); }, 400); }, 3800);
+}
+function checkBadges(silent) {        // returns how many badges were newly earned
+  let n = 0;
+  for (const b of BADGES) if (!S.badges[b.id] && b.test()) { S.badges[b.id] = true; n++; if (!silent) badgeQ.push(b); }
+  if (n && !silent) { popBadge(); save(); }
+  return n;
 }
 
 /* ---------- input ---------- */
@@ -683,7 +805,7 @@ addEventListener('keydown', e => {
   if (dlgRes) { if (act) advanceDialog(); return; }
   if (k === 'tab' && mode === 'play') return toggleJournal();
   if (k === 'escape' && journalOpen) return toggleJournal();
-  if (journalOpen) return;
+  if (journalOpen) { if (k === 'arrowdown' || k === 's') $('journal').scrollTop += 48; else if (k === 'arrowup' || k === 'w') $('journal').scrollTop -= 48; return; }
   if (mode === 'play') { if (act) interact(); else if (k === 'f') sniff(); else if (k === 'q') digHere(); }
 });
 addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
@@ -710,6 +832,11 @@ function stepTarget(e, dt) {
 function update(dt) {
   time += dt;
   for (let i = timers.length - 1; i >= 0; i--) { timers[i].t -= dt; if (timers[i].t <= 0) { const r = timers[i].r; timers.splice(i, 1); r(); } }
+  if (S.introDone && mode !== 'title') {
+    if (mode === 'play' && !journalOpen) advanceTime(dt / DAY_SECONDS);      // time only passes while you are exploring
+    darkT = nightFactor(S.t); dusk = duskAmt(S.t);
+  } else if (mode !== 'title') S.t = 0.70 + 0.10 * clamp((dark - 0.1) / 0.52, 0, 1);   // the prologue dusk follows the story
+  puki.lantern = S.introDone && LANTERN_RADIUS > 0 && dark > 0.12;
   dark += (darkT - dark) * Math.min(1, dt * 1.2);
   for (const e of [boar, puki]) {
     stepTarget(e, dt);
@@ -894,7 +1021,7 @@ function drawPuki() {
     p(-4, -10, 8, 9, gray); p(-4, -14, 8, 5, head); p(-5, -11, 10, 8, blue); p(-3, -7, 6, 3, dblue); p(3, -14, 1, 4, '#cfd6dd');
     p(-3, wf ? -1 : 0, 2, 1, ORANGE); p(1, wf ? 0 : -1, 2, 1, ORANGE);
   }
-  if (puki.bulb) { const fl = Math.sin(time * 9) > .92 ? 0 : 1, by = yy - 24 + Math.round(Math.sin(time * 3)); ctx.fillStyle = '#9a9a9a'; ctx.fillRect(sx - 1, by + 4, 3, 2);
+  if (puki.bulb || puki.lantern) { const fl = Math.sin(time * 9) > .92 ? 0 : 1, by = yy - 24 + Math.round(Math.sin(time * 3)); ctx.fillStyle = '#9a9a9a'; ctx.fillRect(sx - 1, by + 4, 3, 2);
     ctx.fillStyle = fl ? '#ffe66b' : '#d8c870'; ctx.fillRect(sx - 2, by, 5, 4); ctx.fillRect(sx - 1, by - 1, 3, 1); ctx.fillStyle = '#fff'; ctx.fillRect(sx - 1, by + 1, 1, 1); }
   else drawEmote(puki, sx, yy - 20);
 }
@@ -939,10 +1066,11 @@ function drawLights() {
   const L = [];
   lights.forEach(l => { const a = Math.min(1, l.t / .15, (l.dur - l.t) / .3); L.push({ x: l.x, y: l.y, r: l.r * (.7 + .3 * a), a }); });
   if (puki.bulb && puki.visible) L.push({ x: puki.x, y: puki.y - 22, r: 70 + Math.sin(time * 5) * 2, a: 1 });
+  else if (puki.lantern && puki.visible) L.push({ x: puki.x, y: puki.y - 22, r: LANTERN_RADIUS + Math.sin(time * 4), a: .95 });
   if (dark > .15) L.push({ x: FEAT.hut.tx * T + 12, y: FEAT.hut.ty * T + 32, r: 34, a: .9 }, { x: doorX, y: doorY - 6, r: 22, a: .7 });
   if (dusk > 0) { ctx.fillStyle = `rgba(255,120,40,${.17 * dusk * (1 - dark * .6)})`; ctx.fillRect(0, 0, W, H); }
   if (dark > .01) {
-    lctx.globalCompositeOperation = 'source-over'; lctx.clearRect(0, 0, W, H); lctx.fillStyle = `rgba(8,6,36,${.86 * dark})`; lctx.fillRect(0, 0, W, H);
+    lctx.globalCompositeOperation = 'source-over'; lctx.clearRect(0, 0, W, H); lctx.fillStyle = `rgba(8,6,36,${nightAlpha() * dark})`; lctx.fillRect(0, 0, W, H);
     lctx.globalCompositeOperation = 'destination-out';
     L.forEach(l => { for (let i = 0; i < 6; i++) { lctx.fillStyle = `rgba(0,0,0,${.3 * l.a})`; lctx.beginPath(); lctx.arc(Math.round(l.x - cam.x), Math.round(l.y - cam.y), l.r * (1 - i * .15), 0, 7); lctx.fill(); } });
     ctx.drawImage(lcv, 0, 0);
