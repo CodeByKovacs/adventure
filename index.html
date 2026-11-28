@@ -177,6 +177,9 @@ const MOON_DAYS = 28;             // full moon cycle, day 1 = new moon
 const MOON_MIN_BRIGHT = 0.03;     // night brightness (share of daylight) at new moon: objects barely visible
 const MOON_MAX_BRIGHT = 0.15;     // night brightness at full moon: about 15% of daylight
 const LANTERN_RADIUS = 46;        // Puki's little night light (set to 0 to switch it off)
+const OWL_WAKE = 0.67;             // Olwin wakes shortly before dusk (the evening glow starts at 0.70)...
+const OWL_SLEEP = 0.06;           // ...and goes to sleep shortly after dawn. Bramble and Rusty sleep through the whole night.
+function isAsleep(n, t = S.t) { return n.id === 'olwin' ? (t >= OWL_SLEEP && t < OWL_WAKE) : t >= NIGHT_START; }
 const MOON_NAMES = ['New moon', 'Waxing crescent', 'First quarter', 'Waxing gibbous', 'Full moon', 'Waning gibbous', 'Last quarter', 'Waning crescent'];
 const moonPhaseIdx = day => (day - 1) % MOON_DAYS;                                   // 0 = new, 14 = full
 const moonIllum = day => (1 - Math.cos(2 * Math.PI * moonPhaseIdx(day) / MOON_DAYS)) / 2;
@@ -418,7 +421,19 @@ const RIDDLES = [
 ];
 let riddleIdx = 0;
 
+function sleepLine(n) {
+  const back = n.id === 'olwin' ? 'dusk' : 'dawn';
+  const lines = {
+    bramble: [`Zzz... hm? Oh dear... come back after ${back}, dear... zzz...`, `Mmph... the pie... not yet... come back after ${back}, dear... zzz...`],
+    olwin: [`Hoo... zzz... come back after ${back}, little boar... hoo... zzz...`, `Hoo... I am only resting my eyes... come back after ${back}... zzz...`],
+    rusty: [`Mmm... zzz... come back after ${back}, little boar... zzz...`, `Zzz... no pranks now... come back after ${back}... hee... zzz...`]
+  };
+  return pick(lines[n.id]);
+}
 async function talk(n) {
+  if (isAsleep(n)) {                       // asleep: no quest, no menu, no AI call, just a sleepy reply
+    mode = 'dialog'; await say(n.name, sleepLine(n), Math.max(90, n.pitch - 70)); mode = 'play'; return;
+  }
   mode = 'dialog'; n.f = boar.x < n.x ? -1 : 1; faceTo(boar, n);
   const q = S.q, it = S.items, P = n.pitch;
   const A = (t) => say(n.name, t, P), B = (t) => say('Little Boar', t);
@@ -711,6 +726,7 @@ function toggleJournal() {
   journalOpen = !journalOpen; const j = $('journal'); j.classList.toggle('hidden', !journalOpen); if (!journalOpen) return;
   j.scrollTop = 0;
   const hs = id => '♥'.repeat(heartsOf(id)) + '♡'.repeat(5 - heartsOf(id));
+  const rt = id => `<span style="color:#aaa">${isAsleep(npcById(id)) ? '😴 asleep now · ' : ''}${id === 'olwin' ? 'awake dusk to dawn' : 'awake by day'}</span>`;
   const I = S.items, p = moonPhaseIdx(S.day), got = BADGES.filter(b => S.badges[b.id]).length;
   j.innerHTML = `<h2>Journal</h2>
    <div>Day ${S.day} &middot; ${periodName(S.t)} &middot; Moon: ${moonName(p)} (${p + 1}/${MOON_DAYS})</div>
@@ -719,9 +735,9 @@ function toggleJournal() {
    <div>🫐 Blueberries ${I.berries} &nbsp; 🪱 Worms ${I.worms} &nbsp; 🐛 Bugs ${I.bugs}</div>
    <div>🍄 Truffles ${I.truffles} &nbsp; 🍎 Apples ${I.apples} &nbsp; ⚙ Gears ${I.gears}/3</div><br>
    <div>Friends</div>
-   <div>Bramble the hedgehog &nbsp; ${hs('bramble')}</div>
-   <div>Olwin the owl &nbsp; ${hs('olwin')}</div>
-   <div>Rusty the fox &nbsp; ${hs('rusty')}</div><br>
+   <div>Bramble the hedgehog &nbsp; ${hs('bramble')} &nbsp; ${rt('bramble')}</div>
+   <div>Olwin the owl &nbsp; ${hs('olwin')} &nbsp; ${rt('olwin')}</div>
+   <div>Rusty the fox &nbsp; ${hs('rusty')} &nbsp; ${rt('rusty')}</div><br>
    <div>Goal: ${objective()}</div><br>
    <div>Badges &nbsp; ${got}/${BADGES.length}</div>
    <div class="bgrid">${BADGES.map(b => `<div class="bd${S.badges[b.id] ? ' on' : ''}">${b.icon} ${b.name}<small>${b.desc}</small></div>`).join('')}</div><br>
@@ -733,10 +749,10 @@ function objective() {
   if (S.items.gears >= 3) return 'Take Puki to the broken bridge in the east!';
   const o = [];
   if (S.q.bramble === 1) o.push(`Bramble: bring 3 apples (${S.items.apples}/3)`);
-  if (S.q.olwin === 1) o.push('Olwin: answer a riddle');
+  if (S.q.olwin === 1) o.push('Olwin: answer a riddle (awake from dusk to dawn)');
   if (S.q.rusty === 1) o.push('Rusty: sniff out the treasure (SW, press F)');
   if (S.q.rusty === 2) o.push('Tell Rusty you found his treasure');
-  return o.length ? o.join('  •  ') : 'Explore the forest and meet your neighbours!';
+  return o.length ? o.join('  •  ') : 'Meet your neighbours! Olwin is up from dusk to dawn, Bramble and Rusty by day.';
 }
 function renderHud() {
   const hud = $('hud');
@@ -837,6 +853,11 @@ function update(dt) {
     darkT = nightFactor(S.t); dusk = duskAmt(S.t);
   } else if (mode !== 'title') S.t = 0.70 + 0.10 * clamp((dark - 0.1) / 0.52, 0, 1);   // the prologue dusk follows the story
   puki.lantern = S.introDone && LANTERN_RADIUS > 0 && dark > 0.12;
+  for (const n of npcs) {
+    const a = isAsleep(n);
+    if (n.asleep !== undefined && n.asleep !== a && mode !== 'title') burst(n.x, n.y - 8, 7, a ? ['#cfe8ff', '#ffffff'] : ['#ffe9a0', '#ffffff'], 28, .9);
+    n.asleep = a;
+  }
   dark += (darkT - dark) * Math.min(1, dt * 1.2);
   for (const e of [boar, puki]) {
     stepTarget(e, dt);
@@ -1025,8 +1046,49 @@ function drawPuki() {
     ctx.fillStyle = fl ? '#ffe66b' : '#d8c870'; ctx.fillRect(sx - 2, by, 5, 4); ctx.fillRect(sx - 1, by - 1, 3, 1); ctx.fillStyle = '#fff'; ctx.fillRect(sx - 1, by + 1, 1, 1); }
   else drawEmote(puki, sx, yy - 20);
 }
+function pz(x, y, big, c, a) {            // a tiny pixel "z"
+  ctx.globalAlpha = a; ctx.fillStyle = c;
+  if (!big) { ctx.fillRect(x, y, 3, 1); ctx.fillRect(x + 1, y + 1, 1, 1); ctx.fillRect(x, y + 2, 3, 1); }
+  else { ctx.fillRect(x, y, 5, 1); ctx.fillRect(x + 3, y + 1, 1, 1); ctx.fillRect(x + 2, y + 2, 1, 1); ctx.fillRect(x + 1, y + 3, 1, 1); ctx.fillRect(x, y + 4, 5, 1); }
+  ctx.globalAlpha = 1;
+}
+function drawSleeper(n, sx, sy, f) {
+  const seed = n.seed; let z;
+  ctx.fillStyle = 'rgba(0,0,0,.25)';
+  if (n.kind === 'hedgehog') {                // curls into a spiky ball that slowly rises and falls
+    ctx.fillRect(sx - 8, sy - 1, 16, 3);
+    const br = Math.sin(time * 2.6 + seed) > .25 ? -1 : 0, p = mk(sx, sy + br, f), bd = '#6a4630', dk = '#3d2818', lt = '#8a6a4a';
+    p(-3, -9, 7, 1, bd); p(-5, -8, 11, 1, bd); p(-6, -7, 13, 5, bd); p(-5, -2, 11, 1, bd); p(-3, -1, 7, 1, bd);
+    for (let i = 0; i < 7; i++) { p(-6 + i * 2, -10 + (i % 2), 1, 2, dk); p(-5 + i * 2, -9, 1, 1, lt); }
+    p(5, -5, 3, 3, '#e0bf98'); p(5, -4, 2, 1, '#3a2a1a'); p(7, -3, 1, 1, '#222');           // sleepy face peeking out
+    z = { c: '#cfe8ff', v: .32, dx: 7, top: 12, drift: 2 };
+  } else if (n.kind === 'owl') {              // eyes shut, feathers puffed, swaying very slowly
+    ctx.fillRect(sx - 7, sy - 1, 14, 3);
+    const sway = Math.round(Math.sin(time * 1.1 + seed)), puff = Math.sin(time * 1.6) > 0 ? 1 : 0, p = mk(sx + sway, sy, 1);
+    p(-7 - puff, -9, 2, 7, '#6e5436'); p(5 + puff, -9, 2, 7, '#6e5436');
+    p(-5 - puff, -14, 10 + 2 * puff, 13, '#8b6b47'); p(-3, -8, 6, 6, '#d9c79c');
+    p(-4, -12, 3, 1, '#3a2a1a'); p(1, -12, 3, 1, '#3a2a1a'); p(-4, -13, 3, 1, '#e8e8e8'); p(1, -13, 3, 1, '#e8e8e8');
+    p(-1, -10, 2, 2, '#e8a020'); p(-5, -16, 2, 3, '#6e5436'); p(3, -16, 2, 3, '#6e5436');
+    p(-3, -1, 2, 1, '#e8a020'); p(1, -1, 2, 1, '#e8a020');
+    z = { c: '#ffe9a0', v: .2, dx: 6, top: 19, drift: 2 };
+  } else {                                    // fox: lies curled up, tail over his nose, ear twitching now and then
+    ctx.fillRect(sx - 10, sy - 1, 20, 3);
+    const br = Math.sin(time * 3.4 + seed) > 0 ? 1 : 0, flick = (time + seed * 1.7) % 5 < .25, p = mk(sx, sy, f), o = '#e0702a';
+    p(-8, -4, 15, 4, o); p(-6, -6 - br, 11, 2 + br, o); p(-4, -5 - br, 6, 1, '#f4c9a0');
+    p(4, -7, 5, 5, o); p(8, -5, 2, 2, o); p(9, -5, 1, 1, '#111'); p(6, -5, 2, 1, '#4a2a1a');
+    p(4, flick ? -10 : -9, 2, 3, o); p(4, flick ? -10 : -9, 2, 1, '#4a2a1a');
+    p(-9, -2, 18, 2, o); p(8, -2, 3, 2, '#fff');
+    z = { c: '#ffc7a0', v: .5, dx: 9, top: 11, drift: 1 };
+  }
+  for (let i = 0; i < 3; i++) {               // floating z's, each animal at its own pace
+    const ph = (time * z.v + i / 3 + seed * .13) % 1;
+    pz(sx + z.dx + Math.round(Math.sin(ph * 7 + i * 2) * z.drift), sy - z.top - Math.round(ph * 14), ph > .45, z.c, 1 - ph * .85);
+  }
+  if (target && target.o === n) drawKey(sx, sy - (n.kind === 'owl' ? 24 : 18), target.label);
+}
 function drawNPC(n) {
   const sx = Math.round(n.x - cam.x), sy = Math.round(n.y - cam.y), f = n.f;
+  if (n.asleep) { drawSleeper(n, sx, sy, f); return; }
   const idle = Math.sin(time * 2 + n.seed * 3) > .93 ? -1 : 0, p = mk(sx, sy + idle, f);
   ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fillRect(sx - 7, sy - 1, 14, 3);
   if (n.kind === 'hedgehog') {
@@ -1077,6 +1139,18 @@ function drawLights() {
   }
   lights.forEach(l => { const a = Math.min(1, l.t / .15, (l.dur - l.t) / .3), x = Math.round(l.x - cam.x), y = Math.round(l.y - cam.y);
     ctx.fillStyle = `rgba(255,250,200,${.9 * a})`; ctx.fillRect(x - 1, y - 5, 3, 11); ctx.fillRect(x - 5, y - 1, 11, 3); ctx.fillRect(x - 2, y - 2, 5, 5); });
+  drawOwlGlow();
+}
+function drawOwlGlow() {            // Olwin's eyes shine through the dark so he is easy to find
+  const n = npcs.find(q => q.id === 'olwin'); if (!n || n.asleep) return;
+  const g = clamp((dark - .04) * 1.4, 0, 1) * (.85 + .15 * Math.sin(time * 3)); if (g <= 0) return;
+  const sx = Math.round(n.x - cam.x), sy = Math.round(n.y - cam.y) - 11;
+  if (sx < -24 || sx > W + 24 || sy < -24 || sy > H + 24) return;
+  if (((time * .9 + n.seed) % 4) < .12) return;                       // an occasional blink
+  for (const ex of [sx - 2, sx + 2]) {
+    for (const [r, a] of [[12, .07], [8, .13], [5, .26]]) { ctx.fillStyle = `rgba(255,236,110,${a * g})`; ctx.beginPath(); ctx.arc(ex, sy, r, 0, 7); ctx.fill(); }
+    ctx.fillStyle = `rgba(255,252,180,${g})`; ctx.fillRect(ex - 1, sy - 1, 2, 2);
+  }
 }
 function draw() {
   const cx = Math.round(cam.x), cy = Math.round(cam.y); tipPos = null; emPos = {};
