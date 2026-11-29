@@ -337,8 +337,8 @@ const npcs = [
   { id: 'olwin', name: 'Olwin', kind: 'owl', x: FEAT.olwin[0] * T + 8, y: FEAT.olwin[1] * T + 12, f: -1, pitch: 170, seed: 2 },
   { id: 'rusty', name: 'Rusty', kind: 'fox', x: FEAT.rusty[0] * T + 8, y: FEAT.rusty[1] * T + 12, f: 1, pitch: 390, seed: 3 },
   { id: 'mulberry', name: 'Mulberry', kind: 'mole', x: FEAT.mulberry[0] * T + 8, y: FEAT.mulberry[1] * T + 12, f: 1, pitch: 230, seed: 4 },
-  { id: 'bizzy', name: 'Bizzy', kind: 'bee', x: FEAT.bizzy[0] * T + 8, y: FEAT.bizzy[1] * T + 12, f: 1, pitch: 600, seed: 5 },
-  { id: 'capella', name: 'Capella', kind: 'heron', x: FEAT.capella[0] * T + 8, y: FEAT.capella[1] * T + 12, f: -1, pitch: 150, seed: 6 }
+  { id: 'bizzy', name: 'Bombus', kind: 'bee', x: FEAT.bizzy[0] * T + 8, y: FEAT.bizzy[1] * T + 12, f: 1, pitch: 600, seed: 5 },
+  { id: 'capella', name: 'Chap', kind: 'heron', x: FEAT.capella[0] * T + 8, y: FEAT.capella[1] * T + 12, f: -1, pitch: 150, seed: 6 }
 ];
 npcs.forEach(n => { n.t = 0; n.moving = false; n.target = null; n.hx = n.x; n.hy = n.y; });
 const npcById = id => npcs.find(n => n.id === id);
@@ -494,10 +494,10 @@ const DISHES = {
   mulberry: { who: 'Mulberry', name: 'Wiggly Worm Noodles', icon: '🍜', cost: { worms: 4 },
     learn: 'Oh... wiggly worm noodles. Very long, very wiggly, and nothing else. Four worms will do, dear friend.', nudge: 'Wiggly worm noodles... I can almost smell them. Four worms, that is all.',
     again: 'Those noodles were wonderful. I can taste them still. Thank you, dear friend.', thanks: 'Noodles! Wiggly ones! Slurp... oh, my favourite. Now I can finally taste something as clearly as I can smell it.' },
-  bizzy: { who: 'Bizzy', name: 'Wildflower Tea', icon: '🍵', cost: { flowers: 3 },
+  bizzy: { who: 'Bombus', name: 'Wildflower Tea', icon: '🍵', cost: { flowers: 3 },
     learn: 'Bzzz! Wildflower tea! Three flowers in hot water and it tastes like a whole summer! Bzzz!', nudge: 'Bzzz! Wildflower tea, three flowers, hot water! Bzzz... I am thirsty just thinking about it.',
     again: 'That tea was like drinking a meadow! Bzzz, I am still buzzing!', thanks: 'Bzzz! Wildflower tea! It tastes like a whole meadow in a cup! Bzzzzz!' },
-  capella: { who: 'Capella', name: 'Honey Bug Skewers', icon: '🍢', cost: { bugs: 4, honey: 1 },
+  capella: { who: 'Chap', name: 'Honey Bug Skewers', icon: '🍢', cost: { bugs: 4, honey: 1 },
     learn: 'Honey bug skewers. Four bugs and a drop of honey. Simple. Elegant. ...Delicious.', nudge: 'Honey bug skewers. I wait for fish, I wait for skewers. I am good at waiting.',
     again: 'Those skewers were worth every moment of waiting. Thank you, little boar.', thanks: 'Honey bug skewers. How thoughtful. ...Delicious. Truly. You have made a heron very happy.' }
 };
@@ -586,7 +586,7 @@ async function talk(n) {
     if (q.bizzy === 0) {
       await A('Bzzz! Hello hello hello! Oh, you are just in time!');
       await A('I am making a flower crown for the hive party, but I am out of wildflowers! Could you pick me 3? They grow in little patches all over the forest. Bzzz!');
-      if (await choose(['Of course!', 'Maybe later']) === 0) { q.bizzy = 1; await B('Flowers coming up!'); toast('New quest: 3 wildflowers for Bizzy'); }
+      if (await choose(['Of course!', 'Maybe later']) === 0) { q.bizzy = 1; await B('Flowers coming up!'); toast('New quest: 3 wildflowers for Bombus'); }
       else await A('Bzzz... okay! I will be here. Busy busy busy!');
     } else if (q.bizzy === 1) {
       if (it.flowers >= 3) {
@@ -599,7 +599,7 @@ async function talk(n) {
     if (q.capella === 0) {
       await A('Good day, little boar. Good day, little one.');
       await A('I have stood by this pond since before the sun was up, and I have grown a little hungry. Would you bring me 3 bugs? In return I shall teach you the patient art of fishing.');
-      if (await choose(['Of course!', 'Maybe later']) === 0) { q.capella = 1; await B('Bugs for Capella, got it!'); toast('New quest: 3 bugs for Capella'); }
+      if (await choose(['Of course!', 'Maybe later']) === 0) { q.capella = 1; await B('Bugs for Chap, got it!'); toast('New quest: 3 bugs for Chap'); }
       else await A('Of course. There is no hurry. There never is.');
     } else if (q.capella === 1) {
       if (it.bugs >= 3) {
@@ -646,8 +646,8 @@ function hintFor(n) {
   if (id === 'olwin') return q.olwin === 1 ? 'think about the riddle, the answer is something ordinary you meet every day' : q.olwin === 0 ? 'be curious' : fh();
   if (id === 'rusty') return q.rusty === 1 ? 'press F to sniff near the old mossy rock in the south-west, then press Q to dig where the nose says' : q.rusty === 2 ? 'come back and tell Rusty' : q.rusty === 0 ? 'have fun' : fh();
   if (id === 'mulberry') return q.mulberry === 0 ? 'Mulberry lives by the molehill in the west, he has lost something' : q.mulberry === 1 ? 'press F to sniff close to the molehill, then Q to dig where the nose says' : q.mulberry === 2 ? 'bring the spectacles back to Mulberry' : fh();
-  if (id === 'bizzy') return q.bizzy === 0 ? 'Bizzy needs help with something floral' : q.bizzy === 1 ? 'wildflowers grow in coloured patches around the forest, press E on them' : fh();
-  return q.capella === 0 ? 'Capella is hungry and waits by the pond' : q.capella === 1 ? 'dig with Q to find bugs, you need 3' : fh();
+  if (id === 'bizzy') return q.bizzy === 0 ? 'Bombus needs help with something floral' : q.bizzy === 1 ? 'wildflowers grow in coloured patches around the forest, press E on them' : fh();
+  return q.capella === 0 ? 'Chap is hungry and waits by the pond' : q.capella === 1 ? 'dig with Q to find bugs, you need 3' : fh();
 }
 async function riddle(n) {
   const r = RIDDLES[riddleIdx++ % RIDDLES.length];
@@ -971,7 +971,7 @@ function toggleJournal() {
    <div>🍯 Honey ${I.honey} &nbsp; 🌼 Wildflowers ${I.flowers} &nbsp; 🐟 Fish ${I.fish}</div><br>
    <div>Friends</div>
    ${row('bramble', 'Bramble the hedgehog')}${row('olwin', 'Olwin the owl')}${row('rusty', 'Rusty the fox')}
-   ${row('mulberry', 'Mulberry the mole')}${row('bizzy', 'Bizzy the bumblebee')}${row('capella', 'Capella the heron')}<br>
+   ${row('mulberry', 'Mulberry the mole')}${row('bizzy', 'Bombus the bumblebee')}${row('capella', 'Chap the heron')}<br>
    <div>Favourite foods &nbsp; ${Object.keys(DISHES).filter(id => S.delivered[id]).length}/${Object.keys(DISHES).length} delivered</div>
    <div style="color:#aaa">Cook at the pot next to your home. Ask friends about their favourite food to learn the recipe.</div>
    ${Object.keys(DISHES).map(recipe).join('')}<br>
@@ -990,8 +990,8 @@ function objective() {
   if (q.rusty === 2) o.push('Tell Rusty you found his treasure');
   if (q.mulberry === 1) o.push("Mulberry: sniff out his spectacles (near his molehill, F)");
   if (q.mulberry === 2) o.push('Bring Mulberry his spectacles');
-  if (q.bizzy === 1) o.push(`Bizzy: pick 3 wildflowers (${S.items.flowers}/3)`);
-  if (q.capella === 1) o.push(`Capella: bring 3 bugs (${S.items.bugs}/3)`);
+  if (q.bizzy === 1) o.push(`Bombus: pick 3 wildflowers (${S.items.flowers}/3)`);
+  if (q.capella === 1) o.push(`Chap: bring 3 bugs (${S.items.bugs}/3)`);
   if (o.length) return o.join('  •  ');
   const ready = Object.keys(DISHES).filter(id => S.dishes[id] > 0 && !S.delivered[id]);
   if (ready.length) return `Deliver ${DISHES[ready[0]].icon} ${DISHES[ready[0]].name} to ${DISHES[ready[0]].who}!`;
@@ -1033,7 +1033,7 @@ const BADGES = [
   { grp: 'friends', loc: 'forest', id: 'olwin', icon: '🦉', name: 'Wise Little Boar', desc: "Solve Olwin's riddle.", test: () => S.q.olwin >= 2 },
   { grp: 'friends', loc: 'forest', id: 'rusty', icon: '🦊', name: 'Good Sport', desc: "Find Rusty's buried treasure.", test: () => S.q.rusty >= 3 },
   { grp: 'friends', loc: 'forest', id: 'mulberry', icon: '👓', name: 'Clear Vision', desc: "Find Mulberry's spectacles.", test: () => S.q.mulberry >= 3 },
-  { grp: 'friends', loc: 'forest', id: 'bizzy', icon: '🌼', name: 'Flower Crown', desc: "Pick Bizzy's wildflowers.", test: () => S.q.bizzy >= 2 },
+  { grp: 'friends', loc: 'forest', id: 'bizzy', icon: '🌼', name: 'Flower Crown', desc: "Pick Bombus's wildflowers.", test: () => S.q.bizzy >= 2 },
   { grp: 'friends', loc: 'forest', id: 'gotcha', icon: '🎯', name: 'Gotcha!', desc: 'Get pranked by Rusty.', test: () => S.stats.pranks >= 1 },
   { grp: 'friends', loc: 'forest', id: 'prank5', icon: '🧲', name: 'Prank Magnet', desc: 'Get pranked by Rusty 5 times.', test: () => S.stats.pranks >= 5 },
   { grp: 'friends', loc: 'forest', id: 'idea', icon: '💬', name: 'Idea Hunter', desc: 'Ask a friend about their bright idea while their lightbulb is lit.', test: () => S.stats.ideas >= 1 },
