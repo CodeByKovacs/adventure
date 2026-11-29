@@ -149,13 +149,13 @@ const sfx = {
 const SAVE_KEY = 'littleboar_save_v1';
 const newState = () => ({
   introDone: false, day: 1, t: 0.70,
-  stats: { digs: 0, slept: 0, nights: 0, fullMoon: false, darkNight: false, cooked: 0, fish: 0, pranks: 0, sparks: 0 }, badges: {},
+  stats: { digs: 0, slept: 0, nights: 0, fullMoon: false, darkNight: false, cooked: 0, fish: 0, pranks: 0, ideas: 0, ideaTip: false }, badges: {},
   items: { berries: 0, bugs: 0, worms: 0, truffles: 0, apples: 0, gears: 0, honey: 0, flowers: 0, fish: 0 },
   sniff: 1, sniffXp: 0, wisdom: 0,
   q: { bramble: 0, olwin: 0, rusty: 0, mulberry: 0, bizzy: 0, capella: 0 },
   chats: { bramble: 0, olwin: 0, rusty: 0, mulberry: 0, bizzy: 0, capella: 0 },
   recipes: { boar: true }, dishes: {}, delivered: {}, met: {},
-  patches: {}, fishToday: 0, giftDay: 0, prankDay: 0, daisyDay: 0, signDay: 0, signRead: 0,
+  ideas: {}, patches: {}, fishToday: 0, giftDay: 0, prankDay: 0, daisyDay: 0, signDay: 0, signRead: 0,
   found: {}, apples: {}, berries: {}, bridge: false, gearsNoted: false, px: 0, py: 0
 });
 let S = newState();
@@ -169,7 +169,7 @@ function loadSave() {
     const d = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
     if (d && d.introDone) { const n = newState(); return Object.assign(n, d, { items: Object.assign(n.items, d.items), stats: Object.assign(n.stats, d.stats || {}), badges: Object.assign({}, d.badges || {}),
       q: Object.assign(n.q, d.q || {}), chats: Object.assign(n.chats, d.chats || {}), recipes: Object.assign(n.recipes, d.recipes || {}),
-      dishes: Object.assign({}, d.dishes || {}), delivered: Object.assign({}, d.delivered || {}), met: Object.assign({}, d.met || {}), t: d.t === undefined ? 0 : d.t }); }
+      dishes: Object.assign({}, d.dishes || {}), delivered: Object.assign({}, d.delivered || {}), ideas: Object.assign({}, d.ideas || {}), met: Object.assign({}, d.met || {}), t: d.t === undefined ? 0 : d.t }); }
   } catch (e) {}
   return null;
 }
@@ -617,9 +617,11 @@ async function talk(n) {
   for (;;) {
     const opts = ['Chat', 'Ask for a hint', 'Goodbye']; if (n.id === 'olwin' && q.olwin === 1) opts.splice(1, 0, 'Try a riddle');
     if (S.dishes[n.id] > 0 && !S.delivered[n.id]) opts.unshift(`Give ${DISHES[n.id].icon} ${DISHES[n.id].name}`);
+    if (n.idea) opts.unshift('💡 Ask about the bright idea');
     const c = opts[await choose(opts, `Talk to ${n.name}:`)];
     if (c === 'Goodbye') break;
     if (c.startsWith('Give ')) { await giveDish(n); continue; }
+    if (c.includes('bright idea')) { await askIdea(n); continue; }
     if (c === 'Try a riddle') { await riddle(n); continue; }
     if (c === 'Ask for a hint') {
       say(n.name, '…', P);
@@ -975,7 +977,7 @@ function toggleJournal() {
    ${Object.keys(DISHES).map(recipe).join('')}<br>
    <div>Goal: ${objective()}</div><br>
    <div>Badges &nbsp; ${got}/${BADGES.length}</div>
-   <div class="bgrid">${BADGES.map(b => `<div class="bd${S.badges[b.id] ? ' on' : ''}">${b.icon} ${b.name}<small>${b.desc}</small></div>`).join('')}</div><br>
+   ${badgesHtml()}<br>
    <div style="color:#aaa">Tab closes the journal (arrows scroll). Chatting with friends makes them like you more!</div>`;
 }
 function objective() {
@@ -1016,33 +1018,52 @@ function renderHud() {
 }
 
 /* ---------- badges ---------- */
+// grp: story | moon | friends (with loc = where the friends live) | food (food and sniffing)
 const BADGES = [
-  { id: 'prologue', icon: '💡', name: 'Bright Idea', desc: 'Follow the flashes and get home safely with Puki.', test: () => S.introDone },
-  { id: 'ch1', icon: '📖', name: 'Chapter 1 Complete', desc: 'Fix the old bridge and finish chapter 1.', test: () => S.bridge },
-  { id: 'bramble', icon: '🥧', name: 'Pie Helper', desc: 'Bring Bramble his apples.', test: () => S.q.bramble >= 2 },
-  { id: 'olwin', icon: '🦉', name: 'Wise Little Boar', desc: "Solve Olwin's riddle.", test: () => S.q.olwin >= 2 },
-  { id: 'rusty', icon: '🦊', name: 'Good Sport', desc: "Find Rusty's buried treasure.", test: () => S.q.rusty >= 3 },
-  { id: 'bff', icon: '💛', name: 'Best Friend', desc: 'Earn 5 hearts with a neighbour.', test: () => NEIGHBOURS.some(id => heartsOf(id) >= 5) },
-  { id: 'hello', icon: '👋', name: 'Good Neighbour', desc: 'Say hello to all six neighbours.', test: () => NEIGHBOURS.every(id => S.met[id]) },
-  { id: 'mulberry', icon: '👓', name: 'Clear Vision', desc: "Find Mulberry's spectacles.", test: () => S.q.mulberry >= 3 },
-  { id: 'bizzy', icon: '🌼', name: 'Flower Crown', desc: "Pick Bizzy's wildflowers.", test: () => S.q.bizzy >= 2 },
-  { id: 'capella', icon: '🐟', name: 'Patient Angler', desc: 'Catch 3 fish at the pond.', test: () => S.stats.fish >= 3 },
-  { id: 'chef', icon: '🍳', name: 'Little Chef', desc: 'Cook your first dish.', test: () => S.stats.cooked >= 1 },
-  { id: 'master', icon: '👨‍🍳', name: 'Master Chef', desc: "Cook and deliver every animal's favourite food.", test: () => Object.keys(DISHES).every(id => S.delivered[id]) },
-  { id: 'gotcha', icon: '🎯', name: 'Gotcha!', desc: 'Get pranked by Rusty.', test: () => S.stats.pranks >= 1 },
-  { id: 'prank5', test: () => S.stats.pranks >= 5, icon: '🧲', name: 'Prank Magnet', desc: 'Get pranked by Rusty 5 times.' },
-  { id: 'spark', icon: '✨', name: 'Spark Catcher', desc: 'Catch 10 night sparks.', test: () => S.stats.sparks >= 10 },
-  { id: 'truffle', icon: '🍄', name: 'Truffle Hunter', desc: 'Find 3 truffles.', test: () => S.items.truffles >= 3 },
-  { id: 'berries', icon: '🫐', name: 'Berry Lover', desc: 'Eat 20 blueberries.', test: () => S.items.berries >= 20 },
-  { id: 'digger', icon: '🪱', name: 'Master Digger', desc: 'Dig 15 times.', test: () => S.stats.digs >= 15 },
-  { id: 'nose', icon: '👃', name: 'Super Sniffer', desc: 'Sharpen your nose to level 3.', test: () => S.sniff >= 3 },
-  { id: 'sleep', icon: '😴', name: 'Sweet Dreams', desc: 'Sleep at home for the first time.', test: () => S.stats.slept >= 1 },
-  { id: 'owl', icon: '🌙', name: 'Night Owl', desc: 'Stay up all night and see the sunrise.', test: () => S.stats.nights >= 1 },
-  { id: 'dark', icon: '🌑', name: 'Into the Dark', desc: 'Be out in the forest on a nearly moonless night.', test: () => S.stats.darkNight },
-  { id: 'full', icon: '🌕', name: 'Moonlit Walk', desc: 'Be out in the forest on a full-moon night.', test: () => S.stats.fullMoon },
-  { id: 'week', icon: '📅', name: 'A Week in the Forest', desc: 'Reach day 8.', test: () => S.day >= 8 },
-  { id: 'cycle', icon: '🔄', name: 'Full Moon Cycle', desc: 'Live through a whole moon cycle (28 days).', test: () => S.day >= 29 }
+  { grp: 'story', id: 'prologue', icon: '💡', name: 'Bright Idea', desc: 'Follow the flashes and get home safely with Puki.', test: () => S.introDone },
+  { grp: 'story', id: 'ch1', icon: '📖', name: 'Chapter 1 Complete', desc: 'Fix the old bridge and finish chapter 1.', test: () => S.bridge },
+  { grp: 'moon', id: 'sleep', icon: '😴', name: 'Sweet Dreams', desc: 'Sleep at home for the first time.', test: () => S.stats.slept >= 1 },
+  { grp: 'moon', id: 'owl', icon: '🌙', name: 'Night Owl', desc: 'Stay up all night and see the sunrise.', test: () => S.stats.nights >= 1 },
+  { grp: 'moon', id: 'dark', icon: '🌑', name: 'Into the Dark', desc: 'Be out in the forest on a nearly moonless night.', test: () => S.stats.darkNight },
+  { grp: 'moon', id: 'full', icon: '🌕', name: 'Moonlit Walk', desc: 'Be out in the forest on a full-moon night.', test: () => S.stats.fullMoon },
+  { grp: 'moon', id: 'week', icon: '📅', name: 'A Week in the Forest', desc: 'Reach day 8.', test: () => S.day >= 8 },
+  { grp: 'moon', id: 'cycle', icon: '🔄', name: 'Full Moon Cycle', desc: 'Live through a whole moon cycle (28 days).', test: () => S.day >= 29 },
+  { grp: 'friends', loc: 'forest', id: 'hello', icon: '👋', name: 'Good Neighbour', desc: 'Say hello to all six neighbours.', test: () => NEIGHBOURS.every(id => S.met[id]) },
+  { grp: 'friends', loc: 'forest', id: 'bramble', icon: '🥧', name: 'Pie Helper', desc: 'Bring Bramble his apples.', test: () => S.q.bramble >= 2 },
+  { grp: 'friends', loc: 'forest', id: 'olwin', icon: '🦉', name: 'Wise Little Boar', desc: "Solve Olwin's riddle.", test: () => S.q.olwin >= 2 },
+  { grp: 'friends', loc: 'forest', id: 'rusty', icon: '🦊', name: 'Good Sport', desc: "Find Rusty's buried treasure.", test: () => S.q.rusty >= 3 },
+  { grp: 'friends', loc: 'forest', id: 'mulberry', icon: '👓', name: 'Clear Vision', desc: "Find Mulberry's spectacles.", test: () => S.q.mulberry >= 3 },
+  { grp: 'friends', loc: 'forest', id: 'bizzy', icon: '🌼', name: 'Flower Crown', desc: "Pick Bizzy's wildflowers.", test: () => S.q.bizzy >= 2 },
+  { grp: 'friends', loc: 'forest', id: 'gotcha', icon: '🎯', name: 'Gotcha!', desc: 'Get pranked by Rusty.', test: () => S.stats.pranks >= 1 },
+  { grp: 'friends', loc: 'forest', id: 'prank5', icon: '🧲', name: 'Prank Magnet', desc: 'Get pranked by Rusty 5 times.', test: () => S.stats.pranks >= 5 },
+  { grp: 'friends', loc: 'forest', id: 'idea', icon: '💬', name: 'Idea Hunter', desc: 'Ask a friend about their bright idea while their lightbulb is lit.', test: () => S.stats.ideas >= 1 },
+  { grp: 'friends', loc: 'forest', id: 'bff', icon: '💛', name: 'Best Friend', desc: 'Earn 5 hearts with a neighbour.', test: () => NEIGHBOURS.some(id => heartsOf(id) >= 5) },
+  { grp: 'food', id: 'berries', icon: '🫐', name: 'Berry Lover', desc: 'Eat 20 blueberries.', test: () => S.items.berries >= 20 },
+  { grp: 'food', id: 'truffle', icon: '🍄', name: 'Truffle Hunter', desc: 'Find 3 truffles.', test: () => S.items.truffles >= 3 },
+  { grp: 'food', id: 'digger', icon: '🪱', name: 'Master Digger', desc: 'Dig 15 times.', test: () => S.stats.digs >= 15 },
+  { grp: 'food', id: 'capella', icon: '🐟', name: 'Patient Angler', desc: 'Catch 3 fish at the pond.', test: () => S.stats.fish >= 3 },
+  { grp: 'food', id: 'chef', icon: '🍳', name: 'Little Chef', desc: 'Cook your first dish.', test: () => S.stats.cooked >= 1 },
+  { grp: 'food', id: 'detective', icon: '🔎', name: 'Forest Detective', desc: 'Sniff out and dig up every hidden thing in the forest.', test: () => buried.every(b => S.found[b.id]) },
+  { grp: 'food', id: 'master', icon: '👨‍🍳', name: 'Master Chef', desc: "Cook and deliver every animal's favourite food.", test: () => Object.keys(DISHES).every(id => S.delivered[id]) },
+  { grp: 'food', id: 'nose', icon: '👃', name: 'Super Sniffer', desc: 'Sharpen your nose to level 5. A very long-term goal: it needs treasure from later chapters.', test: () => S.sniff >= 5 }
 ];
+const BADGE_GROUPS = [
+  { id: 'story', icon: '📖', name: 'Story', note: 'Chapters 2 (the beach) and 3 (the mountains) will add more.' },
+  { id: 'moon', icon: '🌙', name: 'Moon & time' },
+  { id: 'friends', icon: '💛', name: 'Friends', locs: [['forest', 'Forest', true], ['beach', 'Beach (chapter 2)', false], ['mountains', 'Mountains (chapter 3)', false]] },
+  { id: 'food', icon: '🍳', name: 'Food & sniffing' }
+];
+const badgeGridHtml = list => `<div class="bgrid">${list.map(b => `<div class="bd${S.badges[b.id] ? ' on' : ''}">${b.icon} ${b.name}<small>${b.desc}</small></div>`).join('')}</div>`;
+function badgesHtml() {
+  return BADGE_GROUPS.map(g => {
+    const mine = BADGES.filter(b => b.grp === g.id), got = mine.filter(b => S.badges[b.id]).length;
+    let h = `<div style="color:#ffe66b;margin-top:1.2em">${g.icon} ${g.name} &nbsp; ${got}/${mine.length}</div>`;
+    if (g.note) h += `<div style="color:#8a84a8">${g.note}</div>`;
+    if (!g.locs) return h + badgeGridHtml(mine);
+    return h + g.locs.map(([id, name, live]) => { const l = mine.filter(b => b.loc === id), lg = l.filter(b => S.badges[b.id]).length;
+      return `<div style="color:#cfc8e8;margin-top:.6em">📍 ${name}${live ? ` &nbsp; ${lg}/${l.length}` : ''}</div>` + (l.length ? badgeGridHtml(l) : '<div style="color:#8a84a8">Friends and badges to be found here later.</div>'); }).join('');
+  }).join('');
+}
 const badgeQ = []; let badgeBusy = false;
 function popBadge() {
   if (badgeBusy || !badgeQ.length) return; badgeBusy = true;
@@ -1101,29 +1122,33 @@ function stepTarget(e, dt) {
   if (d <= sp) { e.x = t.x; e.y = t.y; e.moving = false; e.target = null; t.res(); return; }
   e.x += dx / d * sp; e.y += dy / d * sp; e.moving = true; setDir(e, dx, dy); if (e.kind) e.f = dx >= 0 ? 1 : -1;
 }
-/* ---------- chapter 1 magic: gentle night sparks (bright ideas that glow in the dark) ---------- */
-const NIGHT_SPARKS_MAX = 6, SPARK_LIFE = 14, PRANK_RANGE = 72;
-const sparks = []; let sparkT = 3;
-function updateSparks(dt) {
-  const night = S.introDone && nightFactor(S.t) > .3;
-  if (mode === 'play' && !journalOpen) {
-    sparkT -= dt;
-    if (night && sparkT <= 0 && sparks.length < NIGHT_SPARKS_MAX) {      // rarer under a bright moon, more of them to guide you on a new-moon night
-      sparkT = (3 + 6 * moonIllum(S.day)) * (.7 + Math.random() * .6);
-      const a = Math.random() * 6.283, r = 30 + Math.random() * 55, x = boar.x + Math.cos(a) * r, y = boar.y + Math.sin(a) * r;
-      if (inMap(Math.floor(x / T), Math.floor(y / T))) sparks.push({ x, y, t: 0, ph: Math.random() * 6, vx: (Math.random() - .5) * 6, vy: (Math.random() - .5) * 6 });
+/* ---------- chapter 1 magic: the animals have bright ideas ---------- */
+const PRANK_RANGE = 72;
+const IDEA_SECONDS = 6;                                               // how long the lightbulb stays
+const IDEA_RATE = { default: .003, rusty: .008, olwin: .008 };        // chance per second of exploring while awake: about 55% a day, and about 90% for Rusty and Olwin
+const HEAD = { hedgehog: 12, owl: 20, fox: 15, mole: 11, bee: 20, heron: 34 };
+const IDEA_LINES = {
+  bramble: ['What if I add a little honey to the pie crust too? Oh dear, I must try that!', 'I could bake a pie in the shape of a hedgehog! A pie-hog! Hee hee.', 'A pie window! So the cousins can see it cool without touching it. Oh, bright idea!'],
+  olwin: ['Hoo! A new riddle: what has hands but cannot clap? ...A clock, of course. I shall save it for you.', 'I wondered why the stars twinkle, and then I thought: they are winking at us! Hoo, lovely.', 'A library in a hollow tree! Hoo... for acorns and riddles alike.'],
+  rusty: ['I thought of the BEST prank. ...I mean, a very nice surprise. Hee hee. I cannot tell you more.', 'What if I hide a berry under every pinecone? Tomorrow you will see, hee hee!', 'A fox-sized hammock! Hee hee, the nap of the century.'],
+  mulberry: ['I thought... what if I dug a tunnel all the way to the pond? Oh, the worms I would meet!', 'Spectacles with a little strap, so I never lose them again. Oh yes.', 'A tunnel with a window, so I can see the stars from underneath. Hee... heh.'],
+  bizzy: ['Bzzz! Flower crowns for EVERYONE! One for each animal in the forest! Bzzz!', 'A honey slide for the little bees! Bzzz, wheee!', 'What if the hive had a doorbell? Bzzz-zzz-zzz! Bzzz!'],
+  capella: ['If I stand very still, the fish might think I am a reed. A bright idea. Patience.', 'A pond lantern, so the water is never lonely at night. Hm. Yes.', 'I could teach the frogs to stand on one leg. They would not enjoy it, but I would.']
+};
+function updateIdeas(dt) {
+  if (!S.introDone || mode !== 'play' || journalOpen) return;      // only while exploring, never during a conversation
+  for (const n of npcs) {
+    if (n.idea) { if (n.asleep || (n.idea.t -= dt) <= 0) n.idea = null; continue; }
+    if (n.asleep || S.ideas[n.id] === S.day) continue;               // at most one idea per animal per day
+    if (Math.random() < (IDEA_RATE[n.id] || IDEA_RATE.default) * dt) {
+      S.ideas[n.id] = S.day; n.idea = { t: IDEA_SECONDS, line: pick(IDEA_LINES[n.id]) };
+      if (dist(boar, n) < 150) { sfx.ding(); if (!S.stats.ideaTip) { S.stats.ideaTip = true; toast(`💡 ${n.name} had a bright idea! Talk to ${n.name} quickly to ask about it.`, 4200); } }
     }
   }
-  for (let i = sparks.length - 1; i >= 0; i--) {
-    const k = sparks[i]; k.t += dt; k.x += (k.vx + Math.cos(k.t * 1.3 + k.ph) * 5) * dt; k.y += (k.vy + Math.sin(k.t * 1.7 + k.ph) * 5) * dt;
-    k.a = Math.min(1, k.t / 1.5, (SPARK_LIFE - k.t) / 2);
-    if (k.t > SPARK_LIFE || !night) { if (k.t > SPARK_LIFE || nightFactor(S.t) < .05) sparks.splice(i, 1); continue; }
-    if (mode === 'play' && !journalOpen && k.a > .3 && Math.hypot(k.x - boar.x, k.y - (boar.y - 6)) < 10) {
-      sparks.splice(i, 1); S.stats.sparks++; sfx.tink(); burst(k.x, k.y, 8, ['#ffe66b', '#fff', '#ffb34a'], 36, .8);
-      if (S.stats.sparks === 1) toast('✨ A night spark! The enchanted forest keeps its bright ideas glowing after dark.', 4200);
-      else if (S.stats.sparks % 5 === 0) toast(`✨ ${S.stats.sparks} night sparks caught!`, 2200);
-    }
-  }
+}
+async function askIdea(n) {
+  const line = n.idea.line; n.idea = null; S.stats.ideas++; sfx.ding();
+  await say('Little Boar', 'You had a bright idea? What was it?'); await say(n.name, line, n.pitch); toast('💡 You heard a bright idea!');
 }
 function update(dt) {
   time += dt;
@@ -1192,7 +1217,7 @@ function update(dt) {
   if (mode === 'play' && !journalOpen && !busy && S.introDone && S.q.rusty >= 1 && S.prankDay !== S.day) {
     const r = npcById('rusty'); if (!r.asleep && dist(boar, r) < PRANK_RANGE) rustyAmbush(r);
   }
-  updateSparks(dt);
+  updateIdeas(dt);
   // typewriter
   if (typing) {
     typeT += dt * 44; const n = Math.floor(typeT);
@@ -1452,7 +1477,11 @@ function drawNPC(n) {
     p(3, -13, 2, 3, '#e0702a'); p(6, -13, 2, 3, '#e0702a'); p(3, -13, 2, 1, '#4a2a1a'); p(6, -13, 2, 1, '#4a2a1a');
     p(-5, -3, 2, 3, '#4a2a1a'); p(1, -3, 2, 3, '#4a2a1a');
   }
-  if (target && target.o === n) drawKey(sx, sy - ({ owl: 22, heron: 36, bee: 20 }[n.kind] || 17), target.label);
+  if (n.idea) {                       // a bright idea! (same bulb as Puki's)
+    const fl = Math.sin(time * 9) > .92 ? 0 : 1, by = sy - (HEAD[n.kind] || 14) - 8 + Math.round(Math.sin(time * 3)), fade = Math.min(1, n.idea.t / .5); ctx.globalAlpha = fade;
+    ctx.fillStyle = '#9a9a9a'; ctx.fillRect(sx - 1, by + 4, 3, 2); ctx.fillStyle = fl ? '#ffe66b' : '#d8c870'; ctx.fillRect(sx - 2, by, 5, 4); ctx.fillRect(sx - 1, by - 1, 3, 1); ctx.fillStyle = '#fff'; ctx.fillRect(sx - 1, by + 1, 1, 1); ctx.globalAlpha = 1;
+  }
+  if (target && target.o === n) drawKey(sx, sy - ({ owl: 22, heron: 36, bee: 20 }[n.kind] || 17) - (n.idea ? 10 : 0), target.label);
 }
 let tipPos = null, emPos = {};
 function drawEmote(e, x, y) { if (e.emote) emPos[e === boar ? 'b' : 'p'] = { x, y: y + 5, txt: e.emote.txt }; }
@@ -1472,7 +1501,7 @@ function drawLights() {
   lights.forEach(l => { const a = Math.min(1, l.t / .15, (l.dur - l.t) / .3); L.push({ x: l.x, y: l.y, r: l.r * (.7 + .3 * a), a }); });
   if (puki.bulb && puki.visible) L.push({ x: puki.x, y: puki.y - 22, r: 70 + Math.sin(time * 5) * 2, a: 1 });
   else if (puki.lantern && puki.visible) L.push({ x: puki.x, y: puki.y - 22, r: LANTERN_RADIUS + Math.sin(time * 4), a: .95 });
-  sparks.forEach(k => L.push({ x: k.x, y: k.y, r: 11 + Math.sin(time * 4 + k.ph) * 2, a: .75 * (k.a || 0) }));
+  npcs.forEach(n => { if (n.idea) L.push({ x: n.x, y: n.y - (HEAD[n.kind] || 14) - 6, r: 30, a: .9 * Math.min(1, n.idea.t / .5) }); });
   if (dark > .15) { const po = objs.find(o => o.type === 'pot'); L.push({ x: po.x, y: po.y - 8, r: 26 + Math.sin(time * 7) * 2, a: .85 }); }
   if (dark > .15) L.push({ x: FEAT.hut.tx * T + 12, y: FEAT.hut.ty * T + 32, r: 34, a: .9 }, { x: doorX, y: doorY - 6, r: 22, a: .7 });
   if (dusk > 0) { ctx.fillStyle = `rgba(255,120,40,${.17 * dusk * (1 - dark * .6)})`; ctx.fillRect(0, 0, W, H); }
@@ -1484,8 +1513,6 @@ function drawLights() {
   }
   lights.forEach(l => { const a = Math.min(1, l.t / .15, (l.dur - l.t) / .3), x = Math.round(l.x - cam.x), y = Math.round(l.y - cam.y);
     ctx.fillStyle = `rgba(255,250,200,${.9 * a})`; ctx.fillRect(x - 1, y - 5, 3, 11); ctx.fillRect(x - 5, y - 1, 11, 3); ctx.fillRect(x - 2, y - 2, 5, 5); });
-  sparks.forEach(k => { const x = Math.round(k.x - cam.x), y = Math.round(k.y - cam.y), a = (k.a || 0) * (.7 + .3 * Math.sin(time * 6 + k.ph));
-    ctx.fillStyle = `rgba(255,240,150,${.9 * a})`; ctx.fillRect(x, y, 2, 2); ctx.fillStyle = `rgba(255,255,255,${a})`; ctx.fillRect(x, y, 1, 1); });
   drawOwlGlow();
 }
 function drawOwlGlow() {            // Olwin's eyes shine through the dark so he is easy to find
