@@ -149,11 +149,13 @@ const sfx = {
 const SAVE_KEY = 'littleboar_save_v1';
 const newState = () => ({
   introDone: false, day: 1, t: 0.70,
-  stats: { digs: 0, slept: 0, nights: 0, fullMoon: false, darkNight: false }, badges: {},
-  items: { berries: 0, bugs: 0, worms: 0, truffles: 0, apples: 0, gears: 0 },
+  stats: { digs: 0, slept: 0, nights: 0, fullMoon: false, darkNight: false, cooked: 0, fish: 0, pranks: 0, sparks: 0 }, badges: {},
+  items: { berries: 0, bugs: 0, worms: 0, truffles: 0, apples: 0, gears: 0, honey: 0, flowers: 0, fish: 0 },
   sniff: 1, sniffXp: 0, wisdom: 0,
-  q: { bramble: 0, olwin: 0, rusty: 0 },
-  chats: { bramble: 0, olwin: 0, rusty: 0 },
+  q: { bramble: 0, olwin: 0, rusty: 0, mulberry: 0, bizzy: 0, capella: 0 },
+  chats: { bramble: 0, olwin: 0, rusty: 0, mulberry: 0, bizzy: 0, capella: 0 },
+  recipes: { boar: true }, dishes: {}, delivered: {}, met: {},
+  patches: {}, fishToday: 0, giftDay: 0, prankDay: 0, daisyDay: 0, signDay: 0, signRead: 0,
   found: {}, apples: {}, berries: {}, bridge: false, gearsNoted: false, px: 0, py: 0
 });
 let S = newState();
@@ -165,7 +167,9 @@ function save() {
 function loadSave() {
   try {
     const d = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
-    if (d && d.introDone) { const n = newState(); return Object.assign(n, d, { items: Object.assign(n.items, d.items), stats: Object.assign(n.stats, d.stats || {}), badges: Object.assign({}, d.badges || {}), t: d.t === undefined ? 0 : d.t }); }
+    if (d && d.introDone) { const n = newState(); return Object.assign(n, d, { items: Object.assign(n.items, d.items), stats: Object.assign(n.stats, d.stats || {}), badges: Object.assign({}, d.badges || {}),
+      q: Object.assign(n.q, d.q || {}), chats: Object.assign(n.chats, d.chats || {}), recipes: Object.assign(n.recipes, d.recipes || {}),
+      dishes: Object.assign({}, d.dishes || {}), delivered: Object.assign({}, d.delivered || {}), met: Object.assign({}, d.met || {}), t: d.t === undefined ? 0 : d.t }); }
   } catch (e) {}
   return null;
 }
@@ -177,9 +181,21 @@ const MOON_DAYS = 28;             // full moon cycle, day 1 = new moon
 const MOON_MIN_BRIGHT = 0.03;     // night brightness (share of daylight) at new moon: objects barely visible
 const MOON_MAX_BRIGHT = 0.15;     // night brightness at full moon: about 15% of daylight
 const LANTERN_RADIUS = 46;        // Puki's little night light (set to 0 to switch it off)
-const OWL_WAKE = 0.67;             // Olwin wakes shortly before dusk (the evening glow starts at 0.70)...
-const OWL_SLEEP = 0.06;           // ...and goes to sleep shortly after dawn. Bramble and Rusty sleep through the whole night.
-function isAsleep(n, t = S.t) { return n.id === 'olwin' ? (t >= OWL_SLEEP && t < OWL_WAKE) : t >= NIGHT_START; }
+const MIDNIGHT = (NIGHT_START + 1) / 2;                   // 0.875: the middle of the night
+const NIGHT_LEN = 1 - NIGHT_START;                        // a night is 1/4 of a day
+const OWL_SLEEP = (MIDNIGHT + (1 - NIGHT_LEN) / 2) % 1;   // Olwin sleeps only as long as a night lasts (0.25 of the day)...
+const OWL_WAKE = (OWL_SLEEP + NIGHT_LEN) % 1;             // ...so his waking time (0.50 -> 1.25) has midnight right in the middle of it
+const OWL_GLOW = 0.7;                                     // eye glow strength at night (30% dimmer than before)
+// when each animal sleeps: [falls asleep, wakes up, what they say when woken, hours text for the journal]
+const SCHED = {
+  bramble:  [NIGHT_START, 1, 'after dawn', 'awake by day'],
+  rusty:    [NIGHT_START, 1, 'after dawn', 'awake by day'],
+  olwin:    [OWL_SLEEP, OWL_WAKE, 'in the afternoon', 'awake from the afternoon until after midnight'],
+  mulberry: [0.50, NIGHT_START, 'after dusk', 'awake from dusk until midday'],
+  bizzy:    [0.70, 1, 'after dawn', 'awake from sunrise until evening'],
+  capella:  [0.45, 0.70, 'this evening', 'awake from the evening until midday']
+};
+function isAsleep(n, t = S.t) { const [a, b] = SCHED[n.id]; return a < b ? (t >= a && t < b) : (t >= a || t < b); }
 const MOON_NAMES = ['New moon', 'Waxing crescent', 'First quarter', 'Waxing gibbous', 'Full moon', 'Waning gibbous', 'Last quarter', 'Waning crescent'];
 const moonPhaseIdx = day => (day - 1) % MOON_DAYS;                                   // 0 = new, 14 = full
 const moonIllum = day => (1 - Math.cos(2 * Math.PI * moonPhaseIdx(day) / MOON_DAYS)) / 2;
@@ -200,7 +216,7 @@ function duskAmt(t) {            // warm orange glow around dusk and dawn
 function periodName(t) { return t >= NIGHT_START ? 'Night' : t < .06 ? 'Sunrise' : t < .30 ? 'Morning' : t < .50 ? 'Midday' : t < .70 ? 'Afternoon' : 'Evening'; }
 const nightAlpha = () => S.introDone ? 1 - moonBright(S.day) : 0.86;     // how black the night overlay gets
 function newDay(slept) {
-  S.day++; S.t = 0; S.apples = {}; S.berries = {};
+  S.day++; S.t = 0; S.apples = {}; S.berries = {}; S.patches = {}; S.fishToday = 0;
   if (slept) S.stats.slept++; else S.stats.nights++;       // waking naturally means you stayed up all night
   toast(`Day ${S.day} begins - the berries and apples have grown back!`, 3400);
 }
@@ -238,7 +254,9 @@ const FEAT = {
   apples: [[27, 14], [34, 15], [29, 7], [36, 8]],
   berries: [[12, 5], [11, 13], [20, 7], [25, 17], [33, 21], [40, 13], [18, 24], [8, 12], [30, 26]],
   truffles: [[9, 16], [24, 6], [35, 27], [19, 28], [41, 31]],
-  rock: [13, 30], stash: [14, 32], sign: [50, 19], bridgeRows: [19, 20], river: [46, 47]
+  rock: [13, 30], stash: [14, 32], sign: [50, 19], bridgeRows: [19, 20], river: [46, 47],
+  mulberry: [13, 17], specs: [15, 19], bizzy: [22, 8], capella: [27, 22], pot: [9, 7],
+  patches: [[11, 7], [14, 7], [20, 8], [24, 8], [21, 11], [27, 9], [33, 12], [29, 16]]
 };
 const doorX = 6 * T + 8, doorY = 7 * T + 6;
 const digX = FEAT.dig.tx * T + 8, digY = FEAT.dig.ty * T + 8;
@@ -287,16 +305,29 @@ for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
   if (x > FEAT.river[1] && x < MW - 3 && !(y >= 17 && y <= 22)) p = Math.max(p, 0.4);
   if (edge || RNG() < p) { solid[y][x] = 1; trees.push({ tx: x, ty: y, v: hash(x, y, 9) % 3 }); }
 }
+// room for the new friends, the cooking pot and the flower patches (the rest of the forest stays exactly as it was)
+function clearArea(cx, cy, r) {
+  for (let i = trees.length - 1; i >= 0; i--) { const t = trees[i]; if (Math.abs(t.tx - cx) <= r && Math.abs(t.ty - cy) <= r) { trees.splice(i, 1); solid[t.ty][t.tx] = 0; } }
+  reserve(cx, cy, r);
+}
+[FEAT.mulberry, FEAT.bizzy, FEAT.capella].forEach(([x, y]) => clearArea(x, y, 2));
+clearArea(FEAT.specs[0], FEAT.specs[1], 1); clearArea(FEAT.pot[0], FEAT.pot[1], 1); solid[FEAT.pot[1]][FEAT.pot[0]] = 1;
+FEAT.patches.forEach(([x, y]) => clearArea(x, y, 0));
 // objects
 const objs = [];
 FEAT.apples.forEach(([x, y], i) => objs.push({ type: 'apple', id: 'a' + i, x: x * T + 8, y: y * T + 14 }));
 FEAT.berries.forEach(([x, y], i) => objs.push({ type: 'berry', id: 'b' + i, x: x * T + 8, y: y * T + 14 }));
 objs.push({ type: 'rock', id: 'rock', x: FEAT.rock[0] * T + 8, y: FEAT.rock[1] * T + 14 });
 objs.push({ type: 'sign', id: 'sign', x: FEAT.sign[0] * T + 8, y: FEAT.sign[1] * T + 14 });
+objs.push({ type: 'pot', id: 'pot', x: FEAT.pot[0] * T + 8, y: FEAT.pot[1] * T + 14 });
+FEAT.patches.forEach(([x, y], i) => objs.push({ type: 'patch', id: 'p' + i, x: x * T + 8, y: y * T + 13, v: i }));
+const POND = { x: 24 * T + 8, y: 21 * T + 8 };
 const bridgeSpot = { x: 45 * T + 10, y: 19 * T + 14 };
 const buried = FEAT.truffles.map(([x, y], i) => ({ id: 't' + i, kind: 'truffle', x: x * T + 8, y: y * T + 9 }));
 buried.push({ id: 'stash', kind: 'stash', x: FEAT.stash[0] * T + 8, y: FEAT.stash[1] * T + 9 });
 const stashItem = buried[buried.length - 1];
+buried.push({ id: 'specs', kind: 'specs', x: FEAT.specs[0] * T + 8, y: FEAT.specs[1] * T + 9 });
+const buriedActive = b => b.kind === 'truffle' || (b.kind === 'stash' && S.q.rusty >= 1) || (b.kind === 'specs' && S.q.mulberry >= 1);
 
 /* ---------- characters ---------- */
 const boar = { x: 0, y: 0, dir: 'down', moving: false, t: 0, shake: 0, hop: 0, hopMax: .45, scared: false, stumble: 0, emote: null, target: null, digging: false, visible: true };
@@ -304,8 +335,12 @@ const puki = { x: 0, y: 0, dir: 'down', moving: false, t: 0, shake: 0, hop: 0, h
 const npcs = [
   { id: 'bramble', name: 'Bramble', kind: 'hedgehog', x: FEAT.bramble[0] * T + 8, y: FEAT.bramble[1] * T + 12, f: -1, pitch: 260, seed: 1 },
   { id: 'olwin', name: 'Olwin', kind: 'owl', x: FEAT.olwin[0] * T + 8, y: FEAT.olwin[1] * T + 12, f: -1, pitch: 170, seed: 2 },
-  { id: 'rusty', name: 'Rusty', kind: 'fox', x: FEAT.rusty[0] * T + 8, y: FEAT.rusty[1] * T + 12, f: 1, pitch: 390, seed: 3 }
+  { id: 'rusty', name: 'Rusty', kind: 'fox', x: FEAT.rusty[0] * T + 8, y: FEAT.rusty[1] * T + 12, f: 1, pitch: 390, seed: 3 },
+  { id: 'mulberry', name: 'Mulberry', kind: 'mole', x: FEAT.mulberry[0] * T + 8, y: FEAT.mulberry[1] * T + 12, f: 1, pitch: 230, seed: 4 },
+  { id: 'bizzy', name: 'Bizzy', kind: 'bee', x: FEAT.bizzy[0] * T + 8, y: FEAT.bizzy[1] * T + 12, f: 1, pitch: 600, seed: 5 },
+  { id: 'capella', name: 'Capella', kind: 'heron', x: FEAT.capella[0] * T + 8, y: FEAT.capella[1] * T + 12, f: -1, pitch: 150, seed: 6 }
 ];
+npcs.forEach(n => { n.t = 0; n.moving = false; n.target = null; n.hx = n.x; n.hy = n.y; });
 const npcById = id => npcs.find(n => n.id === id);
 
 /* ---------- runtime state ---------- */
@@ -387,9 +422,14 @@ const FALL = {
   olwin: ['Hoo... the forest has its secrets. Listen closely and it will tell you some.', 'Wisdom is just curiosity that has had a long nap, little boar.',
     'A good nose is a fine thing, but a good question is better. Hoo.', 'I once counted every star. Then I lost count. Hoo, that was a lovely night.'],
   rusty: ['Pranks are just surprise presents, little boar!', 'Foxes can hear a mouse across the meadow. Not that I would prank a mouse... much.',
-    'Truffles smell like secrets. Delicious secrets.', 'Why did the fox cross the log? To get to the other side-eye! Hee hee.']
+    'Truffles smell like secrets. Delicious secrets.', 'Why did the fox cross the log? To get to the other side-eye! Hee hee.',
+    'Today is a great day for a tiny prank. Every day is, actually. Hee hee.', 'Do not look behind you. ...I said do not! Hee hee.'],
+  mulberry: ['Oh! Hello... I can smell you better than I can see you. You smell like berries.', 'It is lovely and quiet underground. Worms are very good company.',
+    'Why did the mole refuse to gossip? He kept everything underground! Hee... heh.', 'I may be small, but my tunnels go a very long way.'],
+  bizzy: ['Bzzz! So many flowers, so little time!', 'A bee never walks when she can zoom! Bzzz!', 'Why do bees have sticky hair? Honeycombs! Bzz-ha-ha!', 'Busy busy busy! But never too busy for a friend. Bzzz.'],
+  capella: ['Patience. The pond gives to those who wait.', 'Stand still long enough and the forest forgets you are there.', 'I do not hurry. The fish do not hurry. We understand each other.', 'The water is calm today. So is my heart.']
 };
-const hist = { bramble: [], olwin: [], rusty: [] };
+const hist = {};
 const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
 let aiCalls = 0, aiLast = 0;
 // The game only says WHICH animal, what the player typed and a few small facts.
@@ -400,7 +440,8 @@ async function askDM(n, text, wantHint = false) {
   aiCalls++;
   const gap = 1500 - (Date.now() - aiLast); if (gap > 0) await sleep(gap);   // gentle pacing
   aiLast = Date.now();
-  const payload = { npc: n.id, text: String(text || '').slice(0, 80), hint: wantHint, q: S.q[n.id], apples: S.items.apples, day: S.day, recent: hist[n.id].slice(-3) };
+  const h = hist[n.id] || (hist[n.id] = []);
+  const payload = { npc: n.id, text: String(text || '').slice(0, 80), hint: wantHint, q: S.q[n.id], apples: S.items.apples, day: S.day, recent: h.slice(-3) };
   try {
     const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), AI_CONFIG.timeoutMs);
     const res = await fetch(AI_CONFIG.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal: ctl.signal });
@@ -408,7 +449,7 @@ async function askDM(n, text, wantHint = false) {
     const data = await res.json();
     const out = String(data.text || '').replace(/\s+/g, ' ').trim().slice(0, 240);
     if (!out) throw new Error(data.error || 'empty reply');
-    if (!wantHint) hist[n.id].push([payload.text, out]);
+    if (!wantHint) h.push([payload.text, out]);
     return out;
   } catch (err) { console.warn('AI DM unavailable, using fallback:', err); return fallback(); }
 }
@@ -422,19 +463,81 @@ const RIDDLES = [
 let riddleIdx = 0;
 
 function sleepLine(n) {
-  const back = n.id === 'olwin' ? 'dusk' : 'dawn';
+  const back = SCHED[n.id][2];
   const lines = {
-    bramble: [`Zzz... hm? Oh dear... come back after ${back}, dear... zzz...`, `Mmph... the pie... not yet... come back after ${back}, dear... zzz...`],
-    olwin: [`Hoo... zzz... come back after ${back}, little boar... hoo... zzz...`, `Hoo... I am only resting my eyes... come back after ${back}... zzz...`],
-    rusty: [`Mmm... zzz... come back after ${back}, little boar... zzz...`, `Zzz... no pranks now... come back after ${back}... hee... zzz...`]
+    bramble: [`Zzz... hm? Oh dear... come back ${back}, dear... zzz...`, `Mmph... the pie... not yet... come back ${back}, dear... zzz...`],
+    olwin: [`Hoo... zzz... come back ${back}, little boar... hoo... zzz...`, `Hoo... I am only resting my eyes... come back ${back}... zzz...`],
+    rusty: [`Mmm... zzz... come back ${back}, little boar... zzz...`, `Zzz... no pranks now... come back ${back}... hee... zzz...`],
+    mulberry: [`Mmm... zzz... my molehill... come back ${back}, dear... zzz...`, `Zzz... no worms today... come back ${back}... zzz...`],
+    bizzy: [`Bz... zzz... bzz... come back ${back}... zzz...`, `Zzzz... five more minutes... come back ${back}... bzzz...`],
+    capella: [`...zzz... one leg is enough... come back ${back}... zzz...`, `Mm... the pond can wait... come back ${back}... zzz...`]
   };
   return pick(lines[n.id]);
+}
+/* ---------- favourite foods ---------- */
+const ITEM_NAME = { berries: ['blueberry', 'blueberries'], bugs: ['bug', 'bugs'], worms: ['worm', 'worms'], truffles: ['truffle', 'truffles'], apples: ['apple', 'apples'],
+  honey: ['honey', 'honey'], flowers: ['wildflower', 'wildflowers'], fish: ['fish', 'fish'] };
+const costStr = c => Object.entries(c).map(([k, v]) => `${v} ${ITEM_NAME[k][v === 1 ? 0 : 1]}`).join(', ');
+const canCook = id => Object.entries(DISHES[id].cost).every(([k, v]) => S.items[k] >= v);
+const DISHES = {
+  boar: { who: 'Little Boar', name: 'Truffle Tart', icon: '🍄', cost: { truffles: 1, berries: 3 } },
+  puki: { who: 'Puki', name: 'Minnow Pie', icon: '🐟', cost: { fish: 2, apples: 1 } },
+  bramble: { who: 'Bramble', name: 'Apple Pie', icon: '🥧', cost: { apples: 3, honey: 1 },
+    learn: 'My favourite? Why, apple pie, dear! Fresh apples, a spoonful of honey and a lot of love.', nudge: 'Oh, I keep dreaming of apple pie. Apples and honey, dear, that is all it takes.',
+    again: 'That apple pie was the best I ever had. I am still smiling, dear.', thanks: 'Apple pie! With honey! Oh, you dear, dear things... it tastes just like my grandmother\'s!' },
+  olwin: { who: 'Olwin', name: 'Midnight Berry Cake', icon: '🎂', cost: { berries: 4, honey: 1 },
+    learn: 'Hoo... a Midnight Berry Cake. Blueberries and a little honey. It tastes like a night sky you can eat.', nudge: 'Hoo... I do think of that berry cake when the stars come out.',
+    again: 'Hoo. That cake was a little moon on a plate. Thank you, little boar.', thanks: 'Hoo hoo! A Midnight Berry Cake! Wise, kind and a good cook. Hoo... a little moon, just for me.' },
+  rusty: { who: 'Rusty', name: 'Surprise Cookies', icon: '🍪', cost: { apples: 1, berries: 2, bugs: 1 },
+    learn: 'Cookies! Surprise cookies! Apple, berries and... a bug. A tiny bug. For the crunch. Do not make that face!', nudge: 'Psst... one apple, two berries, one bug. Surprise cookies. Just saying. Hee hee.',
+    again: 'Those cookies were the best surprise ever. Nobody ever pranks ME with cookies. Hee hee!', thanks: 'Cookies?! With a bug in them?! Hee hee hee! Best prank ever, and the prank is... delicious!' },
+  mulberry: { who: 'Mulberry', name: 'Wiggly Worm Noodles', icon: '🍜', cost: { worms: 4 },
+    learn: 'Oh... wiggly worm noodles. Very long, very wiggly, and nothing else. Four worms will do, dear friend.', nudge: 'Wiggly worm noodles... I can almost smell them. Four worms, that is all.',
+    again: 'Those noodles were wonderful. I can taste them still. Thank you, dear friend.', thanks: 'Noodles! Wiggly ones! Slurp... oh, my favourite. Now I can finally taste something as clearly as I can smell it.' },
+  bizzy: { who: 'Bizzy', name: 'Wildflower Tea', icon: '🍵', cost: { flowers: 3 },
+    learn: 'Bzzz! Wildflower tea! Three flowers in hot water and it tastes like a whole summer! Bzzz!', nudge: 'Bzzz! Wildflower tea, three flowers, hot water! Bzzz... I am thirsty just thinking about it.',
+    again: 'That tea was like drinking a meadow! Bzzz, I am still buzzing!', thanks: 'Bzzz! Wildflower tea! It tastes like a whole meadow in a cup! Bzzzzz!' },
+  capella: { who: 'Capella', name: 'Honey Bug Skewers', icon: '🍢', cost: { bugs: 4, honey: 1 },
+    learn: 'Honey bug skewers. Four bugs and a drop of honey. Simple. Elegant. ...Delicious.', nudge: 'Honey bug skewers. I wait for fish, I wait for skewers. I am good at waiting.',
+    again: 'Those skewers were worth every moment of waiting. Thank you, little boar.', thanks: 'Honey bug skewers. How thoughtful. ...Delicious. Truly. You have made a heron very happy.' }
+};
+function foodHint(n) {
+  const d = DISHES[n.id];
+  if (!S.recipes[n.id]) return 'ask about their favourite food in the chat menu';
+  if (S.delivered[n.id]) return 'enjoy the day';
+  return `cook ${d.name} at the cooking pot near your home (${costStr(d.cost)}) and bring it to ${n.name}`;
+}
+async function favFood(n) {
+  const d = DISHES[n.id], A = t => say(n.name, t, n.pitch);
+  if (!S.recipes[n.id]) { S.recipes[n.id] = true; S.chats[n.id]++; await A(d.learn); toast(`Recipe learned: ${d.icon} ${d.name}`, 3600); }
+  else await A(S.delivered[n.id] ? d.again : d.nudge);
+}
+async function giveDish(n) {
+  const d = DISHES[n.id]; S.dishes[n.id]--; S.delivered[n.id] = true; S.chats[n.id] += 2; sfx.yay();
+  burst(n.x, n.y - 14, 12, ['#ff8fb0', '#ffd1e3', '#ffffff'], 40, .9);
+  await say(n.name, d.thanks, n.pitch); toast(`${d.icon} ${d.name} delivered to ${n.name}!`, 3400);
+}
+async function cook() {
+  mode = 'dialog';
+  const ids = Object.keys(DISHES).filter(id => S.recipes[id]);
+  const label = id => { const d = DISHES[id]; return `${d.icon} ${d.name}: ${costStr(d.cost)}${canCook(id) ? '' : '  (missing)'}`; };
+  const i = await choose([...ids.map(label), 'Not now'], "Little Boar's cooking pot. What shall we cook?");
+  if (i >= ids.length) { mode = 'play'; return; }
+  const id = ids[i], d = DISHES[id];
+  if (!canCook(id)) { await say('', `Not enough ingredients yet. ${d.name} needs ${costStr(d.cost)}.`); mode = 'play'; return; }
+  for (const [k, v] of Object.entries(d.cost)) S.items[k] -= v;
+  mode = 'cutscene'; const pot = objs.find(o => o.type === 'pot');
+  for (let k = 0; k < 6; k++) { sfx.tink(); burst(pot.x, pot.y - 20, 3, ['#ffffff', '#e8e8e8', '#ffe9a0'], 22, .8); await wait(300); }
+  sfx.ding(); S.stats.cooked++;
+  if (id === 'boar') { S.delivered.boar = true; emote(boar, '♥', 1500); toast(`${d.icon} You cooked and ate ${d.name}!`, 3200); await say('Little Boar', 'Mmm! Truffle tart! My very favourite!'); }
+  else { S.dishes[id] = (S.dishes[id] || 0) + 1; toast(`${d.icon} You cooked ${d.name} for ${d.who}!`, 3600); }
+  mode = 'play'; save();
 }
 async function talk(n) {
   if (isAsleep(n)) {                       // asleep: no quest, no menu, no AI call, just a sleepy reply
     mode = 'dialog'; await say(n.name, sleepLine(n), Math.max(90, n.pitch - 70)); mode = 'play'; return;
   }
-  mode = 'dialog'; n.f = boar.x < n.x ? -1 : 1; faceTo(boar, n);
+  mode = 'dialog'; n.f = boar.x < n.x ? -1 : 1; faceTo(boar, n); S.met[n.id] = true;
   const q = S.q, it = S.items, P = n.pitch;
   const A = (t) => say(n.name, t, P), B = (t) => say('Little Boar', t);
   if (n.id === 'bramble') {
@@ -467,12 +570,56 @@ async function talk(n) {
       await A('Keep it. That shiny thing is a gear, right? Puki will love it. I like you, little boar.');
       toast('Got a gear!  ⚙');
     }
+  } else if (n.id === 'mulberry') {
+    if (q.mulberry === 0) {
+      await A('Oh! Oh my. Is somebody there? Everything is so blurry... Is that a boar? And a penguin?');
+      await A('I put my spectacles down near my molehill and now I cannot find them. Could that fine nose of yours sniff them out?');
+      if (await choose(['Of course!', 'Maybe later']) === 0) { q.mulberry = 1; await B('We will find them!'); toast("New quest: Mulberry's spectacles"); }
+      else await A('Oh... that is all right, dear. I will be right here. Probably.');
+    } else if (q.mulberry === 1) await A('Still no spectacles... Try sniffing near my molehill, little boar. Press F, then Q to dig!');
+    else if (q.mulberry === 2) {
+      q.mulberry = 3; it.worms += 3; S.wisdom++; sfx.yay();
+      await A('My spectacles! Oh... oh! Now I can SEE you! What a lovely, round boar. And a penguin!');
+      await A('Please take these. They are the juiciest worms in the forest.'); toast('Got 3 worms!  🪱');
+    }
+  } else if (n.id === 'bizzy') {
+    if (q.bizzy === 0) {
+      await A('Bzzz! Hello hello hello! Oh, you are just in time!');
+      await A('I am making a flower crown for the hive party, but I am out of wildflowers! Could you pick me 3? They grow in little patches all over the forest. Bzzz!');
+      if (await choose(['Of course!', 'Maybe later']) === 0) { q.bizzy = 1; await B('Flowers coming up!'); toast('New quest: 3 wildflowers for Bizzy'); }
+      else await A('Bzzz... okay! I will be here. Busy busy busy!');
+    } else if (q.bizzy === 1) {
+      if (it.flowers >= 3) {
+        it.flowers -= 3; q.bizzy = 2; it.honey += 3; S.giftDay = S.day; S.wisdom++; sfx.yay();
+        await A('Flowers! Beautiful flowers! Bzzz! The crown will be perfect!');
+        await A('Here, three jars of honey, fresh from the hive. And come back any day, I always have one jar spare for you!'); toast('Got 3 honey!  🍯');
+      } else await A(`Bzzz! ${3 - it.flowers} more wildflowers, please! Look for the little patches of colourful flowers.`);
+    }
+  } else if (n.id === 'capella') {
+    if (q.capella === 0) {
+      await A('Good day, little boar. Good day, little one.');
+      await A('I have stood by this pond since before the sun was up, and I have grown a little hungry. Would you bring me 3 bugs? In return I shall teach you the patient art of fishing.');
+      if (await choose(['Of course!', 'Maybe later']) === 0) { q.capella = 1; await B('Bugs for Capella, got it!'); toast('New quest: 3 bugs for Capella'); }
+      else await A('Of course. There is no hurry. There never is.');
+    } else if (q.capella === 1) {
+      if (it.bugs >= 3) {
+        it.bugs -= 3; q.capella = 2; S.wisdom++; sfx.yay();
+        await A('Ah. Crunchy. Thank you.');
+        await A('Now, listen. Stand at the edge of the pond and press E. Cast, wait, and do not hurry. The pond gives a few fish a day to those who wait.'); toast('You can now fish at the pond!  🐟');
+      } else await A(`${3 - it.bugs} more bugs, little boar. Dig for them. They hide in the soil.`);
+    }
+  }
+  if (n.id === 'bizzy' && q.bizzy >= 2 && S.giftDay !== S.day) {
+    S.giftDay = S.day; it.honey++; sfx.pick();
+    await A("Bzzz! Today's honey, fresh from the hive! One jar for my favourite boar."); toast('Got honey!  🍯');
   }
   // free chat menu
   for (;;) {
     const opts = ['Chat', 'Ask for a hint', 'Goodbye']; if (n.id === 'olwin' && q.olwin === 1) opts.splice(1, 0, 'Try a riddle');
+    if (S.dishes[n.id] > 0 && !S.delivered[n.id]) opts.unshift(`Give ${DISHES[n.id].icon} ${DISHES[n.id].name}`);
     const c = opts[await choose(opts, `Talk to ${n.name}:`)];
     if (c === 'Goodbye') break;
+    if (c.startsWith('Give ')) { await giveDish(n); continue; }
     if (c === 'Try a riddle') { await riddle(n); continue; }
     if (c === 'Ask for a hint') {
       say(n.name, '…', P);
@@ -482,6 +629,7 @@ async function talk(n) {
     const topics = ['Tell me about the forest.', 'What is your favourite food?', 'Tell me a joke!', 'Say something else...', 'Back'];
     const t = await choose(topics, 'What do you say?');
     if (t === 4) continue;
+    if (t === 1) { await favFood(n); continue; }
     let text = topics[t];
     if (t === 3) { text = await askText(`Say something to ${n.name}  (Enter to send, Esc to cancel)`); if (!text) continue; }
     say(n.name, '…', P);
@@ -491,9 +639,13 @@ async function talk(n) {
   await gearsMoment();
 }
 function hintFor(n) {
-  if (n.id === 'bramble') return S.q.bramble === 0 ? 'ask Bramble if he needs help' : S.q.bramble === 1 ? 'apple trees grow around the big clearing and each gives two apples' : 'enjoy the pie smell';
-  if (n.id === 'olwin') return S.q.olwin === 1 ? 'think about the riddle, the answer is something ordinary you meet every day' : 'be curious';
-  return S.q.rusty === 1 ? 'press F to sniff near the old mossy rock in the south-west, then press Q to dig where the nose says' : S.q.rusty === 2 ? 'come back and tell Rusty' : 'have fun';
+  const q = S.q, id = n.id, fh = () => foodHint(n);
+  if (id === 'bramble') return q.bramble === 0 ? 'ask Bramble if he needs help' : q.bramble === 1 ? 'apple trees grow around the big clearing and each gives two apples' : fh();
+  if (id === 'olwin') return q.olwin === 1 ? 'think about the riddle, the answer is something ordinary you meet every day' : q.olwin === 0 ? 'be curious' : fh();
+  if (id === 'rusty') return q.rusty === 1 ? 'press F to sniff near the old mossy rock in the south-west, then press Q to dig where the nose says' : q.rusty === 2 ? 'come back and tell Rusty' : q.rusty === 0 ? 'have fun' : fh();
+  if (id === 'mulberry') return q.mulberry === 0 ? 'Mulberry lives by the molehill in the west, he has lost something' : q.mulberry === 1 ? 'press F to sniff close to the molehill, then Q to dig where the nose says' : q.mulberry === 2 ? 'bring the spectacles back to Mulberry' : fh();
+  if (id === 'bizzy') return q.bizzy === 0 ? 'Bizzy needs help with something floral' : q.bizzy === 1 ? 'wildflowers grow in coloured patches around the forest, press E on them' : fh();
+  return q.capella === 0 ? 'Capella is hungry and waits by the pond' : q.capella === 1 ? 'dig with Q to find bugs, you need 3' : fh();
 }
 async function riddle(n) {
   const r = RIDDLES[riddleIdx++ % RIDDLES.length];
@@ -518,7 +670,7 @@ async function rustyPrank(n) {
   await say('Puki', '...Rusty.', 520);
   await A('Okay, okay, I am sorry! Let me make it up to you.');
   await A('I buried a shiny treasure near the old mossy rock, to the south-west. Use that famous nose of yours to sniff it out! (Press F to sniff.)');
-  S.q.rusty = 1; toast('New quest: Rusty\'s buried treasure'); mode = 'dialog';
+  S.q.rusty = 1; S.stats.pranks++; S.prankDay = S.day; toast('New quest: Rusty\'s buried treasure'); mode = 'dialog';
 }
 function dialogAfterHide() { /* dialog already hidden by advanceDialog */ }
 function throwPinecone(from, to) {
@@ -545,7 +697,7 @@ function nearest() {
   let best = null, bd = 1e9;
   const c = (k, o, x, y, r, label, bias = 0) => { const d = Math.hypot(boar.x - x, boar.y - y); if (d < r && d + bias < bd) { bd = d + bias; best = { k, o, x, y, label }; } };
   // a spot you have sniffed out always comes first
-  buried.forEach(b => { if (b.smelled && !S.found[b.id] && (b.kind !== 'stash' || S.q.rusty >= 1)) c('dig2', b, b.x, b.y, 18, 'Dig', -100); });
+  buried.forEach(b => { if (b.smelled && !S.found[b.id] && buriedActive(b)) c('dig2', b, b.x, b.y, 18, 'Dig', -100); });
   npcs.forEach(n => c('npc', n, n.x, n.y, 26, 'Talk'));
   if (puki.visible) c('puki', puki, puki.x, puki.y, 22, 'Puki', 14);   // Puki never wins a tie
   c('door', null, doorX, doorY, 24, 'Sleep');
@@ -553,7 +705,10 @@ function nearest() {
     if (o.type === 'apple' && (S.apples[o.id] || 0) < 2) c('apple', o, o.x, o.y, 24, 'Pick apple');
     else if (o.type === 'berry' && (S.berries[o.id] || 0) < 3) c('berry', o, o.x, o.y, 24, 'Eat berries');
     else if (o.type === 'sign') c('sign', o, o.x, o.y, 24, 'Read');
+    else if (o.type === 'pot') c('pot', o, o.x, o.y, 26, 'Cook');
+    else if (o.type === 'patch' && !S.patches[o.id]) c('patch', o, o.x, o.y, 18, 'Pick flowers');
   });
+  if (S.q.capella >= 2) c('pond', null, POND.x, POND.y, 58, S.fishToday >= FISH_PER_DAY ? 'Pond' : 'Fish', 8);
   c('bridge', null, bridgeSpot.x, bridgeSpot.y, 26, S.bridge ? 'Bridge' : S.items.gears >= 3 ? 'Fix bridge' : 'Look');
   c('dig', null, digX + 8, digY + 4, 20, 'Dig');
   return best;
@@ -568,7 +723,10 @@ async function interact() {
   if (t.k === 'door') return sleepHome();
   if (t.k === 'apple') { S.apples[t.o.id] = (S.apples[t.o.id] || 0) + 1; S.items.apples++; sfx.pick(); burst(t.o.x, t.o.y - 16, 6, ['#d33', '#f66'], 30); toast('🍎 Apple!'); return; }
   if (t.k === 'berry') { S.berries[t.o.id] = (S.berries[t.o.id] || 0) + 1; S.items.berries++; sfx.pick(); burst(boar.x, boar.y - 6, 5, ['#3a4fd0', '#6a7ff0'], 25); emote(boar, '♥', 700); toast('🫐 Yum!'); return; }
-  if (t.k === 'sign') { mode = 'dialog'; await say('', 'MOUNTAINS  →  coming soon!\n(The forest ends here for now. Thank you for playing chapter 1!)'); mode = 'play'; return; }
+  if (t.k === 'sign') return readSign();
+  if (t.k === 'pot') return cook();
+  if (t.k === 'patch') { S.patches[t.o.id] = true; S.items.flowers++; sfx.pick(); burst(t.o.x, t.o.y - 6, 6, ['#f08ab5', '#f4d03f', '#8fb7ff'], 30); emote(boar, '♥', 700); toast('🌼 A wildflower!'); return; }
+  if (t.k === 'pond') return fish();
   if (t.k === 'bridge') return bridge();
 }
 function digHere() {            // Q: dig right here, no matter who is standing next to you
@@ -577,6 +735,20 @@ function digHere() {            // Q: dig right here, no matter who is standing 
 }
 async function talkPuki() {
   mode = 'dialog'; faceTo(boar, puki); faceTo(puki, boar);
+  const d = DISHES.puki;
+  if (!S.recipes.puki) {
+    emote(puki, '♪', 900); await say('Puki', 'Snack?', 520); await say('Puki', '...Minnow pie.', 520);
+    S.recipes.puki = true; toast(`Recipe learned: ${d.icon} ${d.name} (Puki)`, 3600); mode = 'play'; return;
+  }
+  if (S.dishes.puki > 0 && !S.delivered.puki) {
+    if (await choose([`Give ${d.icon} ${d.name}`, 'Not now'], 'Puki sniffs the air...') === 0) {
+      S.dishes.puki--; S.delivered.puki = true; sfx.yay(); burst(puki.x, puki.y - 14, 12, ['#ff8fb0', '#ffd1e3', '#fff'], 40, .9);
+      puki.blush = true; emote(puki, '///', 1600);
+      await say('Puki', '...!', 520); await say('Puki', '...Best. Thank you, little boar.', 520); puki.blush = false;
+      toast(`${d.icon} ${d.name} delivered to Puki!`, 3400);
+    }
+    mode = 'play'; return;
+  }
   const lines = ['...', '*taps a wrench*', 'Hm.', 'Bright idea?', '*checks backpack*', 'Snack?', '*hums quietly*'];
   emote(puki, '♪', 900); await say('Puki', pick(lines), 520);
   if (S.items.gears > 0 && S.items.gears < 3) await say('Puki', `*counts gears: ${S.items.gears} of 3*`, 520);
@@ -605,13 +777,14 @@ async function tryDig() {
   busy = true; S.stats.digs++; mode = 'cutscene'; boar.digging = true;
   for (let i = 0; i < 4; i++) { sfx.dig(); burst(boar.x + (boar.dir === 'left' ? -6 : 6), boar.y - 2, 3, ['#4a7a3a', '#7c5533'], 28); await wait(230); }
   boar.digging = false;
-  const b = buried.find(b => !S.found[b.id] && Math.hypot(b.x - boar.x, b.y - boar.y) < 18 && (b.kind !== 'stash' || S.q.rusty >= 1));
+  const b = buried.find(b => !S.found[b.id] && Math.hypot(b.x - boar.x, b.y - boar.y) < 18 && buriedActive(b));
   if (b) {
     S.found[b.id] = true; sniffHint = null; sfx.ding(); burst(b.x, b.y - 4, 14, ['#ffe66b', '#fff', '#f4a'], 50, .9); hop(boar);
     if (b.kind === 'truffle') {
       S.items.truffles++; toast('🍄 You dug up a truffle!');
       S.sniffXp++; if (S.sniffXp % 2 === 0) { S.sniff++; await wait(600); toast('Your nose got sharper! (sniff range up)', 2800); }
-    } else { S.q.rusty = 2; toast('✨ You found Rusty\'s buried treasure!', 2800); await wait(900); emote(puki, '!'); }
+    } else if (b.kind === 'specs') { S.q.mulberry = 2; toast('✨ You found Mulberry\'s spectacles!', 2800); await wait(900); emote(puki, '!'); }
+    else { S.q.rusty = 2; toast('✨ You found Rusty\'s buried treasure!', 2800); await wait(900); emote(puki, '!'); }
   } else if (Math.random() < .3) { S.items.bugs++; sfx.pick(); toast('🐛 A bug!'); }
   else toast('Just dirt here...', 1400);
   busy = false; mode = 'play'; save();
@@ -624,13 +797,65 @@ function sniff() {
       ctx.arc(Math.round(boar.x - cam.x), Math.round(boar.y - cam.y - 5), this.t * rad, 0, 7); ctx.stroke(); } });
   emote(boar, '~', 900);
   let best = null, bd = rad;
-  buried.forEach(b => { if (S.found[b.id] || (b.kind === 'stash' && S.q.rusty < 1)) return; const d = Math.hypot(b.x - boar.x, b.y - boar.y); if (d < bd) { bd = d; best = b; } });
+  buried.forEach(b => { if (S.found[b.id] || !buriedActive(b)) return; const d = Math.hypot(b.x - boar.x, b.y - boar.y); if (d < bd) { bd = d; best = b; } });
   if (best) { best.smelled = true; sniffHint = { b: best, t: 8, rad }; toast('You smell something buried nearby! Stand on it and press Q (or E) to dig.', 3600); }
   else toast('Sniff sniff... nothing buried nearby.', 1800);
 }
+const FISH_PER_DAY = 4, FISH_CHANCE = 0.8;
+async function fish() {
+  if (busy || mode !== 'play') return;
+  if (S.fishToday >= FISH_PER_DAY) { mode = 'dialog'; await say('', 'The fish are resting now. Come back tomorrow, when the pond is rested.'); mode = 'play'; return; }
+  busy = true; mode = 'cutscene'; S.fishToday++; boar.moving = false; faceTo(boar, POND);
+  const sx = boar.x + (POND.x - boar.x) * .4, sy = boar.y + (POND.y - boar.y) * .4; let on = true;
+  effects.push({ update() { return !on; }, draw() {
+    const bx = Math.round(sx - cam.x), by = Math.round(sy - cam.y + Math.sin(time * 4)), hx = Math.round(boar.x - cam.x), hy = Math.round(boar.y - cam.y - 10);
+    ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(bx, by); ctx.stroke();
+    ctx.fillStyle = '#e83a3a'; ctx.fillRect(bx - 1, by - 1, 3, 3); ctx.fillStyle = '#fff'; ctx.fillRect(bx - 1, by - 2, 3, 1); } });
+  sfx.tink(); await wait(1400 + Math.random() * 1000);
+  on = false;
+  if (Math.random() < FISH_CHANCE) { S.items.fish++; S.stats.fish++; sfx.ding(); burst(sx, sy, 10, ['#9ad0ff', '#fff'], 40, .7); hop(boar); toast('🐟 You caught a fish!'); }
+  else toast('Nothing bit this time... patience!', 1800);
+  busy = false; mode = 'play'; save();
+}
+async function readSign() {
+  mode = 'dialog';
+  if (S.signDay === S.day) {
+    if (S.signRead !== S.day) { S.signRead = S.day; S.stats.pranks++; }
+    await say('', 'BEACH  ←  that way!  (...wait, that is the wrong way.)\nThere is a tiny fox pawprint in the corner. Rusty was here!');
+  } else await say('', 'BEACH  →  coming soon!\n(The forest ends here for now. Thank you for playing chapter 1!)');
+  mode = 'play';
+}
+// Rusty's running gag: once a day, after your first meeting, he pranks you when you come near. Always harmless, always friendly.
+const PRANKS = ['pinecone', 'boo', 'daisy', 'sign'];
+async function rustyAmbush(n) {
+  S.prankDay = S.day; busy = true; mode = 'cutscene'; boar.moving = false;
+  const kind = PRANKS[(S.day * 3 + 1) % 4], A = t => say('Rusty', t, n.pitch), B = t => say('Little Boar', t);
+  n.f = boar.x < n.x ? -1 : 1;
+  const home = () => walkTo(n, n.hx, n.hy, 70).then(() => { n.f = 1; });
+  if (kind === 'pinecone') {
+    await A('Psst! Little boar! Is that a truffle behind you?');
+    await throwPinecone(n, boar); hop(boar); boar.shake = .4; sfx.squeal(); emote(boar, '!'); await wait(400);
+    await B('Ow! Another pinecone!'); await A('Hee hee! Gotcha again!'); S.stats.pranks++;
+  } else if (kind === 'boo') {
+    await walkTo(n, boar.x + (boar.x > n.x ? -18 : 18), boar.y + 2, 80); n.f = boar.x < n.x ? -1 : 1; await wait(350);
+    await A('BOO!!'); boar.scared = true; boar.shake = 1; hop(boar, .5); sfx.squeal(); emote(boar, '!!'); await wait(1100); boar.scared = false;
+    await A('Hee hee! Your bristles stood straight up!'); puki.dir = n.x < puki.x ? 'left' : 'right'; emote(puki, '…'); await say('Puki', '...Rusty.', 520);
+    S.stats.pranks++; await home();
+  } else if (kind === 'daisy') {
+    await walkTo(n, boar.x + (boar.x > n.x ? -16 : 16), boar.y + 2, 80); n.f = boar.x < n.x ? -1 : 1;
+    await A('Hold still, little boar...'); await wait(500); S.daisyDay = S.day; sfx.pick(); burst(boar.x, boar.y - 14, 6, ['#fff', '#f4d03f'], 20, .8);
+    await A('There! A daisy, for the best boar in the forest. It will stay until sunrise.');
+    await B('Aww... thank you? Wait. Is this a prank?'); await A('Only a very, very nice one. Hee hee!');
+    puki.blush = true; emote(puki, '///', 1500); await say('Puki', '...Cute.', 520); puki.blush = false; S.stats.pranks++; await home();
+  } else {
+    await A('Psst! Little boar! Do not mind me. I just walked past the signpost in the east. Totally innocent! Hee hee.');
+    S.signDay = S.day; toast('Rusty is up to something... maybe check the signpost?', 3600);
+  }
+  busy = false; mode = 'play'; save();
+}
 async function bridge() {
   mode = 'dialog';
-  if (S.bridge) { await say('', 'The bridge is sturdy again. Beyond it, the forest path winds toward the mountains.'); mode = 'play'; return; }
+  if (S.bridge) { await say('', 'The bridge is sturdy again. Beyond it, the forest path winds toward the beach. You can almost hear the waves.'); mode = 'play'; return; }
   if (S.items.gears < 3) { await say('', 'The old bridge is broken. Puki taps her backpack and shakes her head: "Not enough parts yet."'); mode = 'play'; return; }
   if (await choose(['Ask Puki to fix the bridge', 'Not yet']) !== 0) { mode = 'play'; return; }
   mode = 'cutscene';
@@ -641,7 +866,7 @@ async function bridge() {
   S.bridge = true; applyBridge(); sfx.yay(); puki.bulb = false;
   await say('Puki', 'Done.', 520); await say('Little Boar', 'Wow! Puki, you are amazing!');
   puki.blush = true; emote(puki, '///', 1500); await wait(1200); puki.blush = false;
-  await say('', 'Chapter 1 complete!  The mountains lie beyond the bridge... to be continued.');
+  await say('', 'Chapter 1 complete!  A salty breeze drifts over the bridge. The beach lies beyond... to be continued.');
   mode = 'play'; save();
 }
 
@@ -701,7 +926,7 @@ async function endIntro() {
   await say('Little Boar', 'Home sweet home! Thank you for the light, Puki.');
   puki.dir = 'right'; await say('Puki', 'Night, little boar.', 520);
   await fadeOut();
-  S.introDone = true; S.day = 2; S.t = 0; S.apples = {}; S.berries = {}; dark = darkT = 0; dusk = 1; puki.bulb = false;
+  S.introDone = true; S.day = 2; S.t = 0; S.apples = {}; S.berries = {}; S.patches = {}; S.fishToday = 0; dark = darkT = 0; dusk = 1; puki.bulb = false;
   boar.x = doorX + 2; boar.y = doorY + 14; boar.dir = 'down'; puki.x = boar.x - 18; puki.y = boar.y + 2; puki.dir = 'down';
   cam.x = clamp(boar.x - W / 2, 0, MW * T - W); cam.y = clamp(boar.y - H / 2, 0, MH * T - H);
   await wait(600);
@@ -721,23 +946,33 @@ function continueGame() {
 }
 
 /* ---------- journal ---------- */
-const heartsOf = id => { const done = S.q[id] >= (id === 'rusty' ? 3 : 2); return Math.min(5, (S.q[id] > 0 ? 1 : 0) + (done ? 2 : 0) + Math.floor(S.chats[id] / 2)); };
+const NEIGHBOURS = ['bramble', 'olwin', 'rusty', 'mulberry', 'bizzy', 'capella'];
+const DONE_AT = { bramble: 2, olwin: 2, rusty: 3, mulberry: 3, bizzy: 2, capella: 2 };
+const heartsOf = id => { const done = S.q[id] >= DONE_AT[id]; return Math.min(5, (S.q[id] > 0 ? 1 : 0) + (done ? 2 : 0) + Math.floor(S.chats[id] / 2)); };
 function toggleJournal() {
   journalOpen = !journalOpen; const j = $('journal'); j.classList.toggle('hidden', !journalOpen); if (!journalOpen) return;
   j.scrollTop = 0;
   const hs = id => '♥'.repeat(heartsOf(id)) + '♡'.repeat(5 - heartsOf(id));
-  const rt = id => `<span style="color:#aaa">${isAsleep(npcById(id)) ? '😴 asleep now · ' : ''}${id === 'olwin' ? 'awake dusk to dawn' : 'awake by day'}</span>`;
+  const rt = id => `<span style="color:#aaa">${isAsleep(npcById(id)) ? '😴 asleep now · ' : ''}${SCHED[id][3]}</span>`;
+  const row = (id, label) => `<div>${label} &nbsp; ${hs(id)} &nbsp; ${rt(id)}</div>`;
+  const recipe = id => { const d = DISHES[id], who = id === 'boar' ? 'you' : d.who;
+    if (!S.recipes[id]) return `<div style="color:#8a84a8">❔ A secret recipe &mdash; ask ${who === 'you' ? 'yourself' : who} about their favourite food</div>`;
+    const bag = S.dishes[id] > 0 ? ` &nbsp; 🎁 in your bag` : '';
+    return `<div>${d.icon} ${d.name} <span style="color:#aaa">(for ${who}: ${costStr(d.cost)})</span> ${S.delivered[id] ? '&nbsp; ✅' : bag}</div>`; };
   const I = S.items, p = moonPhaseIdx(S.day), got = BADGES.filter(b => S.badges[b.id]).length;
   j.innerHTML = `<h2>Journal</h2>
    <div>Day ${S.day} &middot; ${periodName(S.t)} &middot; Moon: ${moonName(p)} (${p + 1}/${MOON_DAYS})</div>
-   <div>Wisdom: ${'★'.repeat(Math.min(6, S.wisdom))}${'☆'.repeat(Math.max(0, 6 - S.wisdom))} &nbsp; Nose level: ${S.sniff}</div><br>
+   <div>Wisdom: ${'★'.repeat(Math.min(8, S.wisdom))}${'☆'.repeat(Math.max(0, 8 - S.wisdom))} &nbsp; Nose level: ${S.sniff}</div><br>
    <div>Collection</div>
    <div>🫐 Blueberries ${I.berries} &nbsp; 🪱 Worms ${I.worms} &nbsp; 🐛 Bugs ${I.bugs}</div>
-   <div>🍄 Truffles ${I.truffles} &nbsp; 🍎 Apples ${I.apples} &nbsp; ⚙ Gears ${I.gears}/3</div><br>
+   <div>🍄 Truffles ${I.truffles} &nbsp; 🍎 Apples ${I.apples} &nbsp; ⚙ Gears ${I.gears}/3</div>
+   <div>🍯 Honey ${I.honey} &nbsp; 🌼 Wildflowers ${I.flowers} &nbsp; 🐟 Fish ${I.fish}</div><br>
    <div>Friends</div>
-   <div>Bramble the hedgehog &nbsp; ${hs('bramble')} &nbsp; ${rt('bramble')}</div>
-   <div>Olwin the owl &nbsp; ${hs('olwin')} &nbsp; ${rt('olwin')}</div>
-   <div>Rusty the fox &nbsp; ${hs('rusty')} &nbsp; ${rt('rusty')}</div><br>
+   ${row('bramble', 'Bramble the hedgehog')}${row('olwin', 'Olwin the owl')}${row('rusty', 'Rusty the fox')}
+   ${row('mulberry', 'Mulberry the mole')}${row('bizzy', 'Bizzy the bumblebee')}${row('capella', 'Capella the heron')}<br>
+   <div>Favourite foods &nbsp; ${Object.keys(DISHES).filter(id => S.delivered[id]).length}/${Object.keys(DISHES).length} delivered</div>
+   <div style="color:#aaa">Cook at the pot next to your home. Ask friends about their favourite food to learn the recipe.</div>
+   ${Object.keys(DISHES).map(recipe).join('')}<br>
    <div>Goal: ${objective()}</div><br>
    <div>Badges &nbsp; ${got}/${BADGES.length}</div>
    <div class="bgrid">${BADGES.map(b => `<div class="bd${S.badges[b.id] ? ' on' : ''}">${b.icon} ${b.name}<small>${b.desc}</small></div>`).join('')}</div><br>
@@ -745,14 +980,26 @@ function toggleJournal() {
 }
 function objective() {
   if (!S.introDone) return 'Walk home with Puki.';
-  if (S.bridge) return 'Chapter 1 complete! Roam, dig and chat.';
-  if (S.items.gears >= 3) return 'Take Puki to the broken bridge in the east!';
-  const o = [];
-  if (S.q.bramble === 1) o.push(`Bramble: bring 3 apples (${S.items.apples}/3)`);
-  if (S.q.olwin === 1) o.push('Olwin: answer a riddle (awake from dusk to dawn)');
-  if (S.q.rusty === 1) o.push('Rusty: sniff out the treasure (SW, press F)');
-  if (S.q.rusty === 2) o.push('Tell Rusty you found his treasure');
-  return o.length ? o.join('  •  ') : 'Meet your neighbours! Olwin is up from dusk to dawn, Bramble and Rusty by day.';
+  if (S.items.gears >= 3 && !S.bridge) return 'Take Puki to the broken bridge in the east!';
+  const o = [], q = S.q;
+  if (q.bramble === 1) o.push(`Bramble: bring 3 apples (${S.items.apples}/3)`);
+  if (q.olwin === 1) o.push('Olwin: answer a riddle (he is up from the afternoon)');
+  if (q.rusty === 1) o.push('Rusty: sniff out the treasure (SW, press F)');
+  if (q.rusty === 2) o.push('Tell Rusty you found his treasure');
+  if (q.mulberry === 1) o.push("Mulberry: sniff out his spectacles (near his molehill, F)");
+  if (q.mulberry === 2) o.push('Bring Mulberry his spectacles');
+  if (q.bizzy === 1) o.push(`Bizzy: pick 3 wildflowers (${S.items.flowers}/3)`);
+  if (q.capella === 1) o.push(`Capella: bring 3 bugs (${S.items.bugs}/3)`);
+  if (o.length) return o.join('  •  ');
+  const ready = Object.keys(DISHES).filter(id => S.dishes[id] > 0 && !S.delivered[id]);
+  if (ready.length) return `Deliver ${DISHES[ready[0]].icon} ${DISHES[ready[0]].name} to ${DISHES[ready[0]].who}!`;
+  const unmet = NEIGHBOURS.filter(id => !S.met[id]).length;
+  if (unmet) return `Meet your neighbours (${6 - unmet}/6). Each one sleeps at a different time!`;
+  const learn = Object.keys(DISHES).filter(id => !S.recipes[id]).length;
+  if (learn) return 'Ask friends about their favourite food, then cook it at the pot near home.';
+  const left = Object.keys(DISHES).filter(id => !S.delivered[id]).length;
+  if (left) return `Cook and deliver every favourite food (${8 - left}/8).`;
+  return S.bridge ? 'Master Chef! Chapter 1 complete. The beach is next...' : 'Master Chef! Now take Puki to the broken bridge.';
 }
 function renderHud() {
   const hud = $('hud');
@@ -775,7 +1022,16 @@ const BADGES = [
   { id: 'bramble', icon: '🥧', name: 'Pie Helper', desc: 'Bring Bramble his apples.', test: () => S.q.bramble >= 2 },
   { id: 'olwin', icon: '🦉', name: 'Wise Little Boar', desc: "Solve Olwin's riddle.", test: () => S.q.olwin >= 2 },
   { id: 'rusty', icon: '🦊', name: 'Good Sport', desc: "Find Rusty's buried treasure.", test: () => S.q.rusty >= 3 },
-  { id: 'bff', icon: '💛', name: 'Best Friend', desc: 'Earn 5 hearts with a neighbour.', test: () => ['bramble', 'olwin', 'rusty'].some(id => heartsOf(id) >= 5) },
+  { id: 'bff', icon: '💛', name: 'Best Friend', desc: 'Earn 5 hearts with a neighbour.', test: () => NEIGHBOURS.some(id => heartsOf(id) >= 5) },
+  { id: 'hello', icon: '👋', name: 'Good Neighbour', desc: 'Say hello to all six neighbours.', test: () => NEIGHBOURS.every(id => S.met[id]) },
+  { id: 'mulberry', icon: '👓', name: 'Clear Vision', desc: "Find Mulberry's spectacles.", test: () => S.q.mulberry >= 3 },
+  { id: 'bizzy', icon: '🌼', name: 'Flower Crown', desc: "Pick Bizzy's wildflowers.", test: () => S.q.bizzy >= 2 },
+  { id: 'capella', icon: '🐟', name: 'Patient Angler', desc: 'Catch 3 fish at the pond.', test: () => S.stats.fish >= 3 },
+  { id: 'chef', icon: '🍳', name: 'Little Chef', desc: 'Cook your first dish.', test: () => S.stats.cooked >= 1 },
+  { id: 'master', icon: '👨‍🍳', name: 'Master Chef', desc: "Cook and deliver every animal's favourite food.", test: () => Object.keys(DISHES).every(id => S.delivered[id]) },
+  { id: 'gotcha', icon: '🎯', name: 'Gotcha!', desc: 'Get pranked by Rusty.', test: () => S.stats.pranks >= 1 },
+  { id: 'prank5', test: () => S.stats.pranks >= 5, icon: '🧲', name: 'Prank Magnet', desc: 'Get pranked by Rusty 5 times.' },
+  { id: 'spark', icon: '✨', name: 'Spark Catcher', desc: 'Catch 10 night sparks.', test: () => S.stats.sparks >= 10 },
   { id: 'truffle', icon: '🍄', name: 'Truffle Hunter', desc: 'Find 3 truffles.', test: () => S.items.truffles >= 3 },
   { id: 'berries', icon: '🫐', name: 'Berry Lover', desc: 'Eat 20 blueberries.', test: () => S.items.berries >= 20 },
   { id: 'digger', icon: '🪱', name: 'Master Digger', desc: 'Dig 15 times.', test: () => S.stats.digs >= 15 },
@@ -843,7 +1099,31 @@ function stepTarget(e, dt) {
   const dx = t.x - e.x, dy = t.y - e.y, d = Math.hypot(dx, dy), sp = t.speed * dt;
   e.t += dt;
   if (d <= sp) { e.x = t.x; e.y = t.y; e.moving = false; e.target = null; t.res(); return; }
-  e.x += dx / d * sp; e.y += dy / d * sp; e.moving = true; setDir(e, dx, dy);
+  e.x += dx / d * sp; e.y += dy / d * sp; e.moving = true; setDir(e, dx, dy); if (e.kind) e.f = dx >= 0 ? 1 : -1;
+}
+/* ---------- chapter 1 magic: gentle night sparks (bright ideas that glow in the dark) ---------- */
+const NIGHT_SPARKS_MAX = 6, SPARK_LIFE = 14, PRANK_RANGE = 72;
+const sparks = []; let sparkT = 3;
+function updateSparks(dt) {
+  const night = S.introDone && nightFactor(S.t) > .3;
+  if (mode === 'play' && !journalOpen) {
+    sparkT -= dt;
+    if (night && sparkT <= 0 && sparks.length < NIGHT_SPARKS_MAX) {      // rarer under a bright moon, more of them to guide you on a new-moon night
+      sparkT = (3 + 6 * moonIllum(S.day)) * (.7 + Math.random() * .6);
+      const a = Math.random() * 6.283, r = 30 + Math.random() * 55, x = boar.x + Math.cos(a) * r, y = boar.y + Math.sin(a) * r;
+      if (inMap(Math.floor(x / T), Math.floor(y / T))) sparks.push({ x, y, t: 0, ph: Math.random() * 6, vx: (Math.random() - .5) * 6, vy: (Math.random() - .5) * 6 });
+    }
+  }
+  for (let i = sparks.length - 1; i >= 0; i--) {
+    const k = sparks[i]; k.t += dt; k.x += (k.vx + Math.cos(k.t * 1.3 + k.ph) * 5) * dt; k.y += (k.vy + Math.sin(k.t * 1.7 + k.ph) * 5) * dt;
+    k.a = Math.min(1, k.t / 1.5, (SPARK_LIFE - k.t) / 2);
+    if (k.t > SPARK_LIFE || !night) { if (k.t > SPARK_LIFE || nightFactor(S.t) < .05) sparks.splice(i, 1); continue; }
+    if (mode === 'play' && !journalOpen && k.a > .3 && Math.hypot(k.x - boar.x, k.y - (boar.y - 6)) < 10) {
+      sparks.splice(i, 1); S.stats.sparks++; sfx.tink(); burst(k.x, k.y, 8, ['#ffe66b', '#fff', '#ffb34a'], 36, .8);
+      if (S.stats.sparks === 1) toast('✨ A night spark! The enchanted forest keeps its bright ideas glowing after dark.', 4200);
+      else if (S.stats.sparks % 5 === 0) toast(`✨ ${S.stats.sparks} night sparks caught!`, 2200);
+    }
+  }
 }
 function update(dt) {
   time += dt;
@@ -859,7 +1139,7 @@ function update(dt) {
     n.asleep = a;
   }
   dark += (darkT - dark) * Math.min(1, dt * 1.2);
-  for (const e of [boar, puki]) {
+  for (const e of [boar, puki, ...npcs]) {
     stepTarget(e, dt);
     if (e.emote && (e.emote.t -= dt) <= 0) e.emote = null;
     if (e.shake > 0) e.shake -= dt; if (e.hop > 0) e.hop -= dt;
@@ -909,6 +1189,10 @@ function update(dt) {
     const tx = clamp(boar.x - W / 2, 0, MW * T - W), ty = clamp(boar.y - 8 - H / 2, 0, MH * T - H);
     cam.x += (tx - cam.x) * Math.min(1, dt * 6); cam.y += (ty - cam.y) * Math.min(1, dt * 6);
   }
+  if (mode === 'play' && !journalOpen && !busy && S.introDone && S.q.rusty >= 1 && S.prankDay !== S.day) {
+    const r = npcById('rusty'); if (!r.asleep && dist(boar, r) < PRANK_RANGE) rustyAmbush(r);
+  }
+  updateSparks(dt);
   // typewriter
   if (typing) {
     typeT += dt * 44; const n = Math.floor(typeT);
@@ -976,6 +1260,25 @@ function drawSign(o, cx, cy) {
   ctx.fillStyle = '#6b4a2e'; ctx.fillRect(bx - 1, by - 10, 3, 10); ctx.fillStyle = '#c9a066'; ctx.fillRect(bx - 9, by - 17, 18, 8);
   ctx.fillStyle = '#6b4a2e'; ctx.fillRect(bx - 7, by - 15, 14, 1); ctx.fillRect(bx - 7, by - 12, 10, 1);
 }
+function drawPot(o, cx, cy) {
+  const bx = o.x - cx, by = o.y - cy, fl = Math.floor(time * 8) % 3;
+  ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.fillRect(bx - 9, by - 1, 18, 3);
+  ctx.fillStyle = '#8a8f98'; ctx.fillRect(bx - 8, by - 4, 16, 4); ctx.fillStyle = '#6e737c'; ctx.fillRect(bx - 8, by - 2, 16, 2); ctx.fillStyle = '#a8adb6'; ctx.fillRect(bx - 6, by - 4, 3, 1);
+  ctx.fillStyle = '#6b4a2e'; ctx.fillRect(bx - 6, by - 6, 12, 2);
+  ctx.fillStyle = '#ff9a2a'; ctx.fillRect(bx - 4, by - 9 - (fl & 1), 8, 4); ctx.fillStyle = '#ffe66b'; ctx.fillRect(bx - 2, by - 8, 4, 3);
+  ctx.fillStyle = '#2d2f36'; ctx.fillRect(bx - 6, by - 17, 12, 8); ctx.fillStyle = '#4a4d57'; ctx.fillRect(bx - 7, by - 18, 14, 2); ctx.fillStyle = '#3a3d47'; ctx.fillRect(bx - 5, by - 15, 2, 4);
+  for (let i = 0; i < 3; i++) { const ph = (time * .8 + i / 3) % 1; ctx.fillStyle = `rgba(255,255,255,${.5 * (1 - ph)})`; ctx.fillRect(Math.round(bx - 3 + i * 3 + Math.sin(ph * 6 + i) * 1.5), Math.round(by - 20 - ph * 12), 2, 2); }
+  if (target && target.o === o) drawKey(bx, by - 26, target.label);
+}
+function drawPatch(o, cx, cy) {
+  const bx = o.x - cx, by = o.y - cy, picked = S.patches[o.id];
+  ctx.fillStyle = '#3b7a33'; ctx.fillRect(bx - 5, by - 2, 3, 2); ctx.fillRect(bx, by - 3, 3, 3); ctx.fillRect(bx + 4, by - 2, 3, 2);
+  if (!picked) {
+    const cols = [['#f08ab5', '#ffd1e3'], ['#f4d03f', '#fff3b0'], ['#8fb7ff', '#d6e6ff']];
+    [[-5, -7], [0, -9], [5, -7]].forEach(([dx, dy], i) => { const c = cols[(i + o.v) % 3]; ctx.fillStyle = '#3b7a33'; ctx.fillRect(bx + dx + 1, by + dy + 3, 1, 4); ctx.fillStyle = c[0]; ctx.fillRect(bx + dx, by + dy, 3, 3); ctx.fillStyle = c[1]; ctx.fillRect(bx + dx + 1, by + dy + 1, 1, 1); });
+  }
+  if (target && target.o === o) drawKey(bx, by - 14, target.label);
+}
 function drawHut(cx, cy) {
   const x0 = FEAT.hut.tx * T - cx, y0 = FEAT.hut.ty * T - cy;
   ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fillRect(x0 + 2, y0 + 45, 46, 4);
@@ -1017,6 +1320,10 @@ function drawBoar() {
     p(-5, -10, 10, 7, '#6d4428'); p(-4, -12, 8, 3, body); p(-5, -12, 2, 3, dk); p(3, -12, 2, 3, dk);
     if (sc) p(0, -18, 1, 7, dk); else { p(-1, -8, 2, 2, dk); p(0, -9, 1, 1, dk); }
     p(-4, -3, 2, 3 - (wf ? 1 : 0), dk); p(2, -3, 2, 3 - (wf ? 0 : 1), dk);
+  }
+  if (S.daisyDay === S.day) {        // Rusty's daisy, worn until sunrise
+    const dx = (boar.dir === 'down' || boar.dir === 'up') ? sx + 2 : f === 1 ? sx + 3 : sx - 6, dy = yy - 15 + (boar.digging ? 2 : 0);
+    ctx.fillStyle = '#fff'; ctx.fillRect(dx, dy, 3, 3); ctx.fillRect(dx + 1, dy - 1, 1, 5); ctx.fillStyle = '#f4d03f'; ctx.fillRect(dx + 1, dy + 1, 1, 1);
   }
   drawEmote(boar, sx, sy + oy - 22);
 }
@@ -1071,6 +1378,26 @@ function drawSleeper(n, sx, sy, f) {
     p(-1, -10, 2, 2, '#e8a020'); p(-5, -16, 2, 3, '#6e5436'); p(3, -16, 2, 3, '#6e5436');
     p(-3, -1, 2, 1, '#e8a020'); p(1, -1, 2, 1, '#e8a020');
     z = { c: '#ffe9a0', v: .2, dx: 6, top: 19, drift: 2 };
+  } else if (n.kind === 'mole') {             // only his pink nose pokes out of the molehill, wiggling as he breathes
+    ctx.fillRect(sx - 9, sy - 1, 18, 3);
+    const br = Math.sin(time * 2.2 + seed) > 0 ? 0 : 1, p = mk(sx, sy, 1);
+    p(-9, -3, 18, 3, '#6b4a30'); p(-7, -6, 14, 3, '#7c5a3a'); p(-4, -8, 8, 2, '#8a6a44'); p(-2, -10, 4, 2, '#7c5a3a');
+    p(-1, -11 + br, 3, 2, '#f2a0a0'); p(0, -12 + br, 1, 1, '#ffd1d1');
+    z = { c: '#d8c8ff', v: .3, dx: 6, top: 14, drift: 2 };
+  } else if (n.kind === 'bee') {              // curled up on a flower, wings folded
+    ctx.fillRect(sx - 6, sy - 1, 12, 3);
+    const br = Math.sin(time * 2.8 + seed) > .2 ? -1 : 0, p = mk(sx, sy, 1);
+    p(0, -9, 1, 9, '#3b7a33'); p(-4, -4, 4, 1, '#3b7a33'); p(1, -6, 4, 1, '#3b7a33');
+    p(-5, -12, 11, 4, '#f08ab5'); p(-3, -14, 7, 2, '#f08ab5'); p(-1, -13, 3, 2, '#ffd1e3');
+    p(-3, -18 + br, 7, 5, '#f4c40f'); p(-1, -18 + br, 1, 5, '#2a2210'); p(2, -18 + br, 1, 5, '#2a2210'); p(4, -17 + br, 3, 3, '#3a2a10'); p(-3, -19 + br, 5, 1, '#dff1ff');
+    z = { c: '#ffe9a0', v: .4, dx: 6, top: 22, drift: 2 };
+  } else if (n.kind === 'heron') {            // on one leg, head tucked into her shoulder feathers, swaying very slowly
+    ctx.fillRect(sx - 7, sy - 1, 14, 3);
+    const sway = Math.round(Math.sin(time * .9 + seed) * .6), p = mk(sx + sway, sy, 1);
+    p(0, -12, 1, 12, '#d9a84a'); p(-1, -1, 3, 1, '#d9a84a');
+    p(-6, -23, 13, 11, '#8fa3b8'); p(-5, -21, 8, 5, '#6f869d'); p(-2, -16, 6, 4, '#e8eef4'); p(-9, -22, 3, 3, '#6f869d');
+    p(3, -25, 5, 4, '#e8eef4'); p(6, -24, 2, 1, '#222'); p(7, -22, 5, 1, '#f0b23a'); p(-1, -26, 5, 1, '#222');
+    z = { c: '#cfe8ff', v: .22, dx: 7, top: 30, drift: 2 };
   } else {                                    // fox: lies curled up, tail over his nose, ear twitching now and then
     ctx.fillRect(sx - 10, sy - 1, 20, 3);
     const br = Math.sin(time * 3.4 + seed) > 0 ? 1 : 0, flick = (time + seed * 1.7) % 5 < .25, p = mk(sx, sy, f), o = '#e0702a';
@@ -1084,12 +1411,12 @@ function drawSleeper(n, sx, sy, f) {
     const ph = (time * z.v + i / 3 + seed * .13) % 1;
     pz(sx + z.dx + Math.round(Math.sin(ph * 7 + i * 2) * z.drift), sy - z.top - Math.round(ph * 14), ph > .45, z.c, 1 - ph * .85);
   }
-  if (target && target.o === n) drawKey(sx, sy - (n.kind === 'owl' ? 24 : 18), target.label);
+  if (target && target.o === n) drawKey(sx, sy - ({ owl: 24, heron: 38, bee: 26, mole: 20 }[n.kind] || 18), target.label);
 }
 function drawNPC(n) {
   const sx = Math.round(n.x - cam.x), sy = Math.round(n.y - cam.y), f = n.f;
   if (n.asleep) { drawSleeper(n, sx, sy, f); return; }
-  const idle = Math.sin(time * 2 + n.seed * 3) > .93 ? -1 : 0, p = mk(sx, sy + idle, f);
+  const idle = n.moving ? (Math.floor(n.t * 10) % 2 ? -1 : 0) : (Math.sin(time * 2 + n.seed * 3) > .93 ? -1 : 0), p = mk(sx, sy + idle, f);
   ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fillRect(sx - 7, sy - 1, 14, 3);
   if (n.kind === 'hedgehog') {
     p(-6, -8, 11, 7, '#6a4630');
@@ -1102,6 +1429,22 @@ function drawNPC(n) {
     p(-4, -13, 4, 4, '#fff'); p(0, -13, 4, 4, '#fff'); p(-3, -12, 2, 2, '#111'); p(1, -12, 2, 2, '#111'); p(-1, -10, 2, 2, '#e8a020');
     p(-4, -14, 4, 1, '#e8e8e8'); p(0, -14, 4, 1, '#e8e8e8'); p(-5, -17, 2, 3, '#6e5436'); p(3, -17, 2, 3, '#6e5436');
     p(-3, -1, 2, 1, '#e8a020'); p(1, -1, 2, 1, '#e8a020');
+  } else if (n.kind === 'mole') {
+    const hill = mk(sx, sy, 1); hill(-13, -3, 8, 3, '#6b4a30'); hill(-12, -5, 6, 2, '#7c5a3a'); hill(-10, -6, 3, 1, '#8a6a44');       // his molehill
+    p(-6, -9, 11, 7, '#4a4452'); p(-3, -5, 6, 3, '#5c5666'); p(3, -9, 5, 5, '#4a4452'); p(7, -7, 3, 2, '#f2a0a0'); p(5, -8, 1, 1, '#111');
+    p(4, -4, 3, 2, '#f2a0a0'); p(-2, -3, 3, 2, '#f2a0a0'); p(-3, -1, 1, 1, '#f2a0a0'); p(5, -1, 1, 1, '#f2a0a0');
+    if (S.q.mulberry >= 3) { p(4, -9, 3, 1, '#e8e0c0'); p(4, -7, 3, 1, '#e8e0c0'); p(4, -9, 1, 3, '#e8e0c0'); p(6, -9, 1, 3, '#e8e0c0'); }   // his spectacles are back
+  } else if (n.kind === 'bee') {
+    const hv = n.moving ? 0 : Math.round(Math.sin(time * 4 + n.seed) * 1.5) - 4, q = mk(sx, sy + hv, f), fl = Math.floor(time * 16) % 2;
+    ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fillRect(sx - 4, sy - 1, 8, 2);
+    q(-4, -9, 9, 7, '#f4c40f'); q(-2, -9, 2, 7, '#2a2210'); q(2, -9, 2, 7, '#2a2210'); q(5, -9, 4, 5, '#3a2a10'); q(7, -8, 1, 1, '#fff'); q(8, -6, 1, 1, '#f4a0a0');
+    q(-6, -6, 2, 1, '#2a2210'); q(7, -11, 1, 2, '#2a2210'); q(5, -11, 1, 2, '#2a2210');
+    q(-3, -13 - fl, 4, 4, '#dff1ff'); q(1, -12 + fl, 3, 3, '#cfe8ff');
+  } else if (n.kind === 'heron') {
+    const peck = Math.sin(time * 1.4 + n.seed) > .93 ? 2 : 0;
+    p(-1, -12, 1, 12, '#d9a84a'); p(2, -12, 1, 12, '#d9a84a'); p(-2, -1, 3, 1, '#d9a84a'); p(1, -1, 3, 1, '#d9a84a');
+    p(-6, -21, 13, 9, '#8fa3b8'); p(-5, -19, 8, 5, '#6f869d'); p(-2, -15, 6, 3, '#e8eef4'); p(-9, -20, 3, 3, '#6f869d');
+    p(4, -28 + peck, 3, 8, '#e8eef4'); p(4, -31 + peck, 5, 4, '#e8eef4'); p(-1, -31 + peck, 5, 1, '#222'); p(3, -30 + peck, 2, 1, '#222'); p(7, -30 + peck, 1, 1, '#111'); p(9, -30 + peck, 6, 2, '#f0b23a');
   } else {
     p(-11, -9, 5, 4, '#e0702a'); p(-12, -9, 2, 4, '#fff');
     p(-6, -8, 11, 5, '#e0702a'); p(-3, -5, 6, 2, '#f4c9a0');
@@ -1109,7 +1452,7 @@ function drawNPC(n) {
     p(3, -13, 2, 3, '#e0702a'); p(6, -13, 2, 3, '#e0702a'); p(3, -13, 2, 1, '#4a2a1a'); p(6, -13, 2, 1, '#4a2a1a');
     p(-5, -3, 2, 3, '#4a2a1a'); p(1, -3, 2, 3, '#4a2a1a');
   }
-  if (target && target.o === n) drawKey(sx, sy - (n.kind === 'owl' ? 22 : 17), target.label);
+  if (target && target.o === n) drawKey(sx, sy - ({ owl: 22, heron: 36, bee: 20 }[n.kind] || 17), target.label);
 }
 let tipPos = null, emPos = {};
 function drawEmote(e, x, y) { if (e.emote) emPos[e === boar ? 'b' : 'p'] = { x, y: y + 5, txt: e.emote.txt }; }
@@ -1129,6 +1472,8 @@ function drawLights() {
   lights.forEach(l => { const a = Math.min(1, l.t / .15, (l.dur - l.t) / .3); L.push({ x: l.x, y: l.y, r: l.r * (.7 + .3 * a), a }); });
   if (puki.bulb && puki.visible) L.push({ x: puki.x, y: puki.y - 22, r: 70 + Math.sin(time * 5) * 2, a: 1 });
   else if (puki.lantern && puki.visible) L.push({ x: puki.x, y: puki.y - 22, r: LANTERN_RADIUS + Math.sin(time * 4), a: .95 });
+  sparks.forEach(k => L.push({ x: k.x, y: k.y, r: 11 + Math.sin(time * 4 + k.ph) * 2, a: .75 * (k.a || 0) }));
+  if (dark > .15) { const po = objs.find(o => o.type === 'pot'); L.push({ x: po.x, y: po.y - 8, r: 26 + Math.sin(time * 7) * 2, a: .85 }); }
   if (dark > .15) L.push({ x: FEAT.hut.tx * T + 12, y: FEAT.hut.ty * T + 32, r: 34, a: .9 }, { x: doorX, y: doorY - 6, r: 22, a: .7 });
   if (dusk > 0) { ctx.fillStyle = `rgba(255,120,40,${.17 * dusk * (1 - dark * .6)})`; ctx.fillRect(0, 0, W, H); }
   if (dark > .01) {
@@ -1139,11 +1484,18 @@ function drawLights() {
   }
   lights.forEach(l => { const a = Math.min(1, l.t / .15, (l.dur - l.t) / .3), x = Math.round(l.x - cam.x), y = Math.round(l.y - cam.y);
     ctx.fillStyle = `rgba(255,250,200,${.9 * a})`; ctx.fillRect(x - 1, y - 5, 3, 11); ctx.fillRect(x - 5, y - 1, 11, 3); ctx.fillRect(x - 2, y - 2, 5, 5); });
+  sparks.forEach(k => { const x = Math.round(k.x - cam.x), y = Math.round(k.y - cam.y), a = (k.a || 0) * (.7 + .3 * Math.sin(time * 6 + k.ph));
+    ctx.fillStyle = `rgba(255,240,150,${.9 * a})`; ctx.fillRect(x, y, 2, 2); ctx.fillStyle = `rgba(255,255,255,${a})`; ctx.fillRect(x, y, 1, 1); });
   drawOwlGlow();
 }
 function drawOwlGlow() {            // Olwin's eyes shine through the dark so he is easy to find
   const n = npcs.find(q => q.id === 'olwin'); if (!n || n.asleep) return;
-  const g = clamp((dark - .04) * 1.4, 0, 1) * (.85 + .15 * Math.sin(time * 3)); if (g <= 0) return;
+  let g = clamp((dark - .04) * 1.4, 0, 1) * (.85 + .15 * Math.sin(time * 3)) * OWL_GLOW;
+  if (puki.visible && (puki.bulb || puki.lantern)) {              // no glow while Puki's light is shining on him
+    const r = puki.bulb ? 70 : LANTERN_RADIUS, d = Math.hypot(n.x - puki.x, (n.y - 11) - (puki.y - 22));
+    g *= clamp((d - .6 * r) / (.4 * r), 0, 1);
+  }
+  if (g <= 0) return;
   const sx = Math.round(n.x - cam.x), sy = Math.round(n.y - cam.y) - 11;
   if (sx < -24 || sx > W + 24 || sy < -24 || sy > H + 24) return;
   if (((time * .9 + n.seed) % 4) < .12) return;                       // an occasional blink
@@ -1167,12 +1519,14 @@ function draw() {
     else if (o.type === 'berry') list.push({ y: o.y, d: () => { drawBush(o, cx, cy); if (target && target.o === o) drawKey(o.x - cx, o.y - cy - 14, target.label); } });
     else if (o.type === 'rock') list.push({ y: o.y, d: () => drawRock(o, cx, cy) });
     else if (o.type === 'sign') list.push({ y: o.y, d: () => { drawSign(o, cx, cy); if (target && target.o === o) drawKey(o.x - cx, o.y - cy - 20, target.label); } });
+    else if (o.type === 'pot') list.push({ y: o.y, d: () => drawPot(o, cx, cy) });
+    else if (o.type === 'patch') list.push({ y: o.y, d: () => drawPatch(o, cx, cy) });
   });
   list.push({ y: (FEAT.hut.ty + 3) * T, d: () => { drawHut(cx, cy); if (target && target.k === 'door') drawKey(doorX - cx, doorY - cy - 22, target.label); } });
   npcs.forEach(n => list.push({ y: n.y, d: () => drawNPC(n) }));
   list.push({ y: boar.y, d: drawBoar }); if (puki.visible) list.push({ y: puki.y, d: drawPuki });
   list.sort((a, b) => a.y - b.y).forEach(i => i.d());
-  if (target && ['puki', 'dig', 'dig2', 'bridge'].includes(target.k)) drawKey(target.x - cx, target.y - cy - (target.k === 'puki' ? 22 : 12), target.label);
+  if (target && ['puki', 'dig', 'dig2', 'bridge', 'pond'].includes(target.k)) drawKey(target.x - cx, target.y - cy - (target.k === 'puki' ? 22 : 12), target.label);
   particles.forEach(p => { ctx.globalAlpha = Math.min(1, p.life * 3); ctx.fillStyle = p.c; ctx.fillRect(Math.round(p.x - cx), Math.round(p.y - cy), p.s, p.s); }); ctx.globalAlpha = 1;
   effects.forEach(e => e.draw());
   if (sniffHint) { const b = sniffHint.b, a = Math.atan2(b.y - boar.y, b.x - boar.x), d = Math.hypot(b.x - boar.x, b.y - boar.y), warm = 1 - d / sniffHint.rad;
