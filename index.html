@@ -156,7 +156,7 @@ const newState = () => ({
   q: { bramble: 0, olwin: 0, rusty: 0, mulberry: 0, bizzy: 0, capella: 0 },
   chats: { bramble: 0, olwin: 0, rusty: 0, mulberry: 0, bizzy: 0, capella: 0 },
   recipes: { boar: true }, dishes: {}, delivered: {}, met: {},
-  ideas: {}, patches: {}, fishToday: 0, giftDay: 0, prankDay: 0, daisyDay: 0, signDay: 0, signRead: 0,
+  ideas: {}, patches: {}, fishToday: 0, prankDay: 0, daisyDay: 0, signDay: 0, signRead: 0,
   found: {}, apples: {}, berries: {}, bridge: false, gearsNoted: false, px: 0, py: 0
 });
 let S = newState();
@@ -591,7 +591,7 @@ async function talk(n) {
       else await A('Bzzz... okay! I will be here. Busy busy busy!');
     } else if (q.bizzy === 1) {
       if (it.flowers >= 6) {
-        it.flowers -= 6; q.bizzy = 2; it.honey += 3; S.giftDay = S.day; S.wisdom++; sfx.yay();
+        it.flowers -= 6; q.bizzy = 2; it.honey += 3; S.wisdom++; sfx.yay();
         await A('Flowers! Beautiful flowers! Bzzz! The crown will be perfect!');
         await A('Here, three jars of honey, fresh from the hive. And come back any day, I always have one jar spare for you!'); toast('Got 3 honey!  🍯');
       } else await A(`Bzzz! ${6 - it.flowers} more wildflowers, please! Each little patch of colourful flowers gives three.`);
@@ -609,10 +609,6 @@ async function talk(n) {
         await A('Now, listen. Stand at the edge of the pond and press E. Cast, wait, and do not hurry. The pond gives a few fish a day to those who wait.'); toast('You can now fish at the pond!  🐟');
       } else await A(`${3 - it.bugs} more bugs, little boar. Dig for them. They hide in the soil.`);
     }
-  }
-  if (n.id === 'bizzy' && q.bizzy >= 2 && S.giftDay !== S.day) {
-    S.giftDay = S.day; it.honey++; sfx.pick();
-    await A("Bzzz! Today's honey, fresh from the hive! One jar for my favourite boar."); toast('Got honey!  🍯');
   }
   // free chat menu
   for (;;) {
@@ -1392,7 +1388,8 @@ function drawSleeper(n, sx, sy, f) {
     ctx.fillRect(sx - 8, sy - 1, 16, 3);
     const br = Math.sin(time * 2.6 + seed) > .25 ? -1 : 0, p = mk(sx, sy + br, f), bd = '#6a4630', dk = '#3d2818', lt = '#8a6a4a';
     p(-3, -9, 7, 1, bd); p(-5, -8, 11, 1, bd); p(-6, -7, 13, 5, bd); p(-5, -2, 11, 1, bd); p(-3, -1, 7, 1, bd);
-    for (let i = 0; i < 7; i++) { p(-6 + i * 2, -10 + (i % 2), 1, 2, dk); p(-5 + i * 2, -9, 1, 1, lt); }
+    for (let y = -8; y <= -2; y += 2) for (let x = -5; x <= 3; x += 2) { const o = (y / 2) & 1 ? 1 : 0; p(x + o, y, 1, 2, dk); p(x + o + 1, y, 1, 1, lt); }     // quills all over the ball
+    [[-4, -10], [-2, -11], [0, -10], [2, -11], [4, -10], [-6, -9], [-7, -7], [-8, -5], [-7, -3], [-6, -1]].forEach(([qx, qy]) => p(qx, qy, 1, 2, dk));       // quills sticking out around the outline
     p(5, -5, 3, 3, '#e0bf98'); p(5, -4, 2, 1, '#3a2a1a'); p(7, -3, 1, 1, '#222');           // sleepy face peeking out
     z = { c: '#cfe8ff', v: .32, dx: 7, top: 12, drift: 2 };
   } else if (n.kind === 'owl') {              // eyes shut, feathers puffed, swaying very slowly
