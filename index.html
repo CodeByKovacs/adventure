@@ -57,7 +57,8 @@
     border:calc(var(--u)*.5) solid #f4e7b0;padding:calc(var(--u)*.9) calc(var(--u)*1.6);font-size:max(8px,calc(var(--u)*2.4));line-height:1}
   .bubble .k{display:inline-block;background:#ffe66b;color:#14102a;padding:calc(var(--u)*.6) calc(var(--u)*1);margin-right:calc(var(--u)*1.2)}
   .bubble.em{background:#fff;color:#14102a;border-color:#14102a;font-size:max(8px,calc(var(--u)*2.8))}
-  #fade{position:absolute;inset:0;background:#000;opacity:0;transition:opacity .6s;pointer-events:none}
+  #fade{position:absolute;inset:0;background:#000;opacity:0;transition:opacity .6s;pointer-events:none;z-index:4}
+  #dlg{z-index:5}
 </style>
 </head>
 <body>
@@ -330,7 +331,7 @@ buried.push({ id: 'specs', kind: 'specs', x: FEAT.specs[0] * T + 8, y: FEAT.spec
 const buriedActive = b => b.kind === 'truffle' || (b.kind === 'stash' && S.q.rusty >= 1) || (b.kind === 'specs' && S.q.mulberry >= 1);
 
 /* ---------- characters ---------- */
-const boar = { x: 0, y: 0, dir: 'down', moving: false, t: 0, shake: 0, hop: 0, hopMax: .45, scared: false, stumble: 0, emote: null, target: null, digging: false, visible: true };
+const boar = { x: 0, y: 0, dir: 'down', moving: false, t: 0, shake: 0, hop: 0, hopMax: .45, scared: false, emote: null, target: null, digging: false, visible: true };
 const puki = { x: 0, y: 0, dir: 'down', moving: false, t: 0, shake: 0, hop: 0, hopMax: .45, emote: null, target: null, follow: false, visible: true, bulb: false, blush: false, stuck: 0 };
 const npcs = [
   { id: 'bramble', name: 'Bramble', kind: 'hedgehog', x: FEAT.bramble[0] * T + 8, y: FEAT.bramble[1] * T + 12, f: -1, pitch: 260, seed: 1 },
@@ -494,8 +495,8 @@ const DISHES = {
   mulberry: { who: 'Mulberry', name: 'Wiggly Worm Noodles', icon: '🍜', cost: { worms: 4 },
     learn: 'Oh... wiggly worm noodles. Very long, very wiggly, and nothing else. Four worms will do, dear friend.', nudge: 'Wiggly worm noodles... I can almost smell them. Four worms, that is all.',
     again: 'Those noodles were wonderful. I can taste them still. Thank you, dear friend.', thanks: 'Noodles! Wiggly ones! Slurp... oh, my favourite. Now I can finally taste something as clearly as I can smell it.' },
-  bizzy: { who: 'Bombus', name: 'Wildflower Tea', icon: '🍵', cost: { flowers: 3 },
-    learn: 'Bzzz! Wildflower tea! Three flowers in hot water and it tastes like a whole summer! Bzzz!', nudge: 'Bzzz! Wildflower tea, three flowers, hot water! Bzzz... I am thirsty just thinking about it.',
+  bizzy: { who: 'Bombus', name: 'Wildflower Tea', icon: '🍵', cost: { flowers: 6 },
+    learn: 'Bzzz! Wildflower tea! Six flowers in hot water and it tastes like a whole summer! Bzzz!', nudge: 'Bzzz! Wildflower tea, six flowers, hot water! Bzzz... I am thirsty just thinking about it.',
     again: 'That tea was like drinking a meadow! Bzzz, I am still buzzing!', thanks: 'Bzzz! Wildflower tea! It tastes like a whole meadow in a cup! Bzzzzz!' },
   capella: { who: 'Chap', name: 'Honey Bug Skewers', icon: '🍢', cost: { bugs: 4, honey: 1 },
     learn: 'Honey bug skewers. Four bugs and a drop of honey. Simple. Elegant. ...Delicious.', nudge: 'Honey bug skewers. I wait for fish, I wait for skewers. I am good at waiting.',
@@ -585,15 +586,15 @@ async function talk(n) {
   } else if (n.id === 'bizzy') {
     if (q.bizzy === 0) {
       await A('Bzzz! Hello hello hello! Oh, you are just in time!');
-      await A('I am making a flower crown for the hive party, but I am out of wildflowers! Could you pick me 3? They grow in little patches all over the forest. Bzzz!');
-      if (await choose(['Of course!', 'Maybe later']) === 0) { q.bizzy = 1; await B('Flowers coming up!'); toast('New quest: 3 wildflowers for Bombus'); }
+      await A('I am making a flower crown for the hive party, but I am out of wildflowers! Could you pick me 6? They grow in little patches of three all over the forest. Bzzz!');
+      if (await choose(['Of course!', 'Maybe later']) === 0) { q.bizzy = 1; await B('Flowers coming up!'); toast('New quest: 6 wildflowers for Bombus'); }
       else await A('Bzzz... okay! I will be here. Busy busy busy!');
     } else if (q.bizzy === 1) {
-      if (it.flowers >= 3) {
-        it.flowers -= 3; q.bizzy = 2; it.honey += 3; S.giftDay = S.day; S.wisdom++; sfx.yay();
+      if (it.flowers >= 6) {
+        it.flowers -= 6; q.bizzy = 2; it.honey += 3; S.giftDay = S.day; S.wisdom++; sfx.yay();
         await A('Flowers! Beautiful flowers! Bzzz! The crown will be perfect!');
         await A('Here, three jars of honey, fresh from the hive. And come back any day, I always have one jar spare for you!'); toast('Got 3 honey!  🍯');
-      } else await A(`Bzzz! ${3 - it.flowers} more wildflowers, please! Look for the little patches of colourful flowers.`);
+      } else await A(`Bzzz! ${6 - it.flowers} more wildflowers, please! Each little patch of colourful flowers gives three.`);
     }
   } else if (n.id === 'capella') {
     if (q.capella === 0) {
@@ -617,11 +618,13 @@ async function talk(n) {
   for (;;) {
     const opts = ['Chat', 'Ask for a hint', 'Goodbye']; if (n.id === 'olwin' && q.olwin === 1) opts.splice(1, 0, 'Try a riddle');
     if (S.dishes[n.id] > 0 && !S.delivered[n.id]) opts.unshift(`Give ${DISHES[n.id].icon} ${DISHES[n.id].name}`);
+    if (n.id === 'bizzy' && q.bizzy >= 2 && it.flowers >= 3) opts.unshift('🌼 Trade 3 wildflowers for 1 honey');
     if (n.idea) opts.unshift('💡 Ask about the bright idea');
     const c = opts[await choose(opts, `Talk to ${n.name}:`)];
     if (c === 'Goodbye') break;
     if (c.startsWith('Give ')) { await giveDish(n); continue; }
     if (c.includes('bright idea')) { await askIdea(n); continue; }
+    if (c.startsWith('🌼 Trade')) { it.flowers -= 3; it.honey++; sfx.pick(); toast('Got honey!  🍯'); await A('Bzzz! Three lovely flowers for one jar of honey. A fair trade, friend!'); continue; }
     if (c === 'Try a riddle') { await riddle(n); continue; }
     if (c === 'Ask for a hint') {
       say(n.name, '…', P);
@@ -646,7 +649,7 @@ function hintFor(n) {
   if (id === 'olwin') return q.olwin === 1 ? 'think about the riddle, the answer is something ordinary you meet every day' : q.olwin === 0 ? 'be curious' : fh();
   if (id === 'rusty') return q.rusty === 1 ? 'press F to sniff near the old mossy rock in the south-west, then press Q to dig where the nose says' : q.rusty === 2 ? 'come back and tell Rusty' : q.rusty === 0 ? 'have fun' : fh();
   if (id === 'mulberry') return q.mulberry === 0 ? 'Mulberry lives by the molehill in the west, he has lost something' : q.mulberry === 1 ? 'press F to sniff close to the molehill, then Q to dig where the nose says' : q.mulberry === 2 ? 'bring the spectacles back to Mulberry' : fh();
-  if (id === 'bizzy') return q.bizzy === 0 ? 'Bombus needs help with something floral' : q.bizzy === 1 ? 'wildflowers grow in coloured patches around the forest, press E on them' : fh();
+  if (id === 'bizzy') return q.bizzy === 0 ? 'Bombus needs help with something floral' : q.bizzy === 1 ? 'wildflowers grow in coloured patches of three around the forest, press E on them, she needs 6' : `bring her 3 wildflowers for 1 extra honey, or ${fh()}`;
   return q.capella === 0 ? 'Chap is hungry and waits by the pond' : q.capella === 1 ? 'dig with Q to find bugs, you need 3' : fh();
 }
 async function riddle(n) {
@@ -708,7 +711,7 @@ function nearest() {
     else if (o.type === 'berry' && (S.berries[o.id] || 0) < 3) c('berry', o, o.x, o.y, 24, 'Eat berries');
     else if (o.type === 'sign') c('sign', o, o.x, o.y, 24, 'Read');
     else if (o.type === 'pot') c('pot', o, o.x, o.y, 26, 'Cook');
-    else if (o.type === 'patch' && !S.patches[o.id]) c('patch', o, o.x, o.y, 18, 'Pick flowers');
+    else if (o.type === 'patch' && !S.patches[o.id]) c('patch', o, o.x, o.y, 18, 'Pick 3 flowers');
   });
   if (S.q.capella >= 2) c('pond', null, POND.x, POND.y, 58, S.fishToday >= FISH_PER_DAY ? 'Pond' : 'Fish', 8);
   c('bridge', null, bridgeSpot.x, bridgeSpot.y, 26, S.bridge ? 'Bridge' : S.items.gears >= 3 ? 'Fix bridge' : 'Look');
@@ -727,7 +730,7 @@ async function interact() {
   if (t.k === 'berry') { S.berries[t.o.id] = (S.berries[t.o.id] || 0) + 1; S.items.berries++; sfx.pick(); burst(boar.x, boar.y - 6, 5, ['#3a4fd0', '#6a7ff0'], 25); emote(boar, '♥', 700); toast('🫐 Yum!'); return; }
   if (t.k === 'sign') return readSign();
   if (t.k === 'pot') return cook();
-  if (t.k === 'patch') { S.patches[t.o.id] = true; S.items.flowers++; sfx.pick(); burst(t.o.x, t.o.y - 6, 6, ['#f08ab5', '#f4d03f', '#8fb7ff'], 30); emote(boar, '♥', 700); toast('🌼 A wildflower!'); return; }
+  if (t.k === 'patch') { S.patches[t.o.id] = true; S.items.flowers += 3; sfx.pick(); burst(t.o.x, t.o.y - 6, 8, ['#f08ab5', '#f4d03f', '#8fb7ff'], 30); emote(boar, '♥', 700); toast('🌼 Three wildflowers!'); return; }
   if (t.k === 'pond') return fish();
   if (t.k === 'bridge') return bridge();
 }
@@ -901,7 +904,7 @@ async function intro() {
   await B('Did you see that? Did you see those flashes?');
   emote(puki, '?'); await P('...What flashes?');
   flash(bx + 26, by - 24); hop(boar); hop(puki); boar.shake = .5; puki.shake = .5; sfx.squeal(); emote(boar, '!'); emote(puki, '!'); await wait(500);
-  await Promise.all([walkTo(boar, bx - 112, by + 10, 120), walkTo(puki, bx - 134, by + 12, 120)]);
+  await Promise.all([walkTo(boar, bx - 112, by + 10, 120), walkTo(puki, bx - 146, by + 12, 120)]);
   boar.dir = 'right'; puki.dir = 'right'; await wait(500);
   await B('That! What\'s THAT?!');
   puki.blush = true; emote(puki, '///', 1800); await wait(600);
@@ -911,13 +914,13 @@ async function intro() {
   await B('It\'s getting dark. Let\'s go home, Puki.');
   await Promise.all([walkTo(boar, boar.x - 22, boar.y + 2, 40), walkTo(puki, puki.x - 22, puki.y + 2, 40)]);
   flash(bx + 70, by + 70); boar.dir = 'left'; emote(boar, '!');
-  walkTo(boar, boar.x - 24, boar.y, 85); puki.dir = 'right'; await wait(400); emote(puki, '?', 1500); await wait(1600);
+  walkTo(boar, boar.x - 6, boar.y, 85); puki.dir = 'right';      // a small flinch, far enough from Puki that the two never overlap await wait(400); emote(puki, '?', 1500); await wait(1600);
   puki.bulb = true; sfx.ding(); await wait(900);
   await P('I know!');
   boar.scared = true; boar.shake = 1.6; hop(boar, .5); sfx.squeal(); faceTo(boar, puki); emote(boar, '!!!', 1600); await wait(1500);
   faceTo(puki, boar);
   await P('We are in the enchanted part of the forest!');
-  await P('It\'s a bright idea! Every flash is a bright idea!');
+  await P('It\'s a bright idea! Every flash is somebody in the forest having a bright idea!');
   boar.scared = false; emote(puki, '^_^', 1500); await wait(700); emote(boar, '♥', 1200);
   await B('Cool, we\'re not in the dark now!');
   puki.follow = true; mode = 'play'; toast('Walk home with Puki — follow the glow! (arrows / WASD)', 4200);
@@ -990,7 +993,7 @@ function objective() {
   if (q.rusty === 2) o.push('Tell Rusty you found his treasure');
   if (q.mulberry === 1) o.push("Mulberry: sniff out his spectacles (near his molehill, F)");
   if (q.mulberry === 2) o.push('Bring Mulberry his spectacles');
-  if (q.bizzy === 1) o.push(`Bombus: pick 3 wildflowers (${S.items.flowers}/3)`);
+  if (q.bizzy === 1) o.push(`Bombus: pick 6 wildflowers (${S.items.flowers}/6)`);
   if (q.capella === 1) o.push(`Chap: bring 3 bugs (${S.items.bugs}/3)`);
   if (o.length) return o.join('  •  ');
   const ready = Object.keys(DISHES).filter(id => S.dishes[id] > 0 && !S.delivered[id]);
@@ -1142,7 +1145,7 @@ function updateIdeas(dt) {
     if (n.asleep || S.ideas[n.id] === S.day) continue;               // at most one idea per animal per day
     if (Math.random() < (IDEA_RATE[n.id] || IDEA_RATE.default) * dt) {
       S.ideas[n.id] = S.day; n.idea = { t: IDEA_SECONDS, line: pick(IDEA_LINES[n.id]) };
-      if (dist(boar, n) < 150) { sfx.ding(); if (!S.stats.ideaTip) { S.stats.ideaTip = true; toast(`💡 ${n.name} had a bright idea! Talk to ${n.name} quickly to ask about it.`, 4200); } }
+      if (dist(boar, n) < 150) { sfx.ding(); if (!S.stats.ideaTip) { S.stats.ideaTip = true; toast(`💡 ${n.name} had a bright idea, like the flashes! Talk quickly to ask about it.`, 4200); } }
     }
   }
 }
@@ -1186,14 +1189,12 @@ function update(dt) {
     let dx = (keys['arrowright'] || keys['d'] ? 1 : 0) - (keys['arrowleft'] || keys['a'] ? 1 : 0);
     let dy = (keys['arrowdown'] || keys['s'] ? 1 : 0) - (keys['arrowup'] || keys['w'] ? 1 : 0);
     boar.moving = false;
-    if (boar.stumble > 0) { boar.stumble -= dt; dx = dy = 0; }
     if (dx || dy) {
       const l = Math.hypot(dx, dy), sp = 58 * dt; dx = dx / l * sp; dy = dy / l * sp;
       const blockedByNpc = (x, y) => npcs.some(n => Math.hypot(x - n.x, y - n.y) < 9 && Math.hypot(boar.x - n.x, boar.y - n.y) >= 9);
       if (dx && canStand(boar.x + dx, boar.y) && !blockedByNpc(boar.x + dx, boar.y)) boar.x += dx;
       if (dy && canStand(boar.x, boar.y + dy) && !blockedByNpc(boar.x, boar.y + dy)) boar.y += dy;
       setDir(boar, dx, dy); boar.moving = true; boar.t += dt;
-      if (S.introDone && Math.random() < dt * .035) { boar.stumble = .6; hop(boar, .3); emote(boar, '*', 700); burst(boar.x, boar.y, 5, ['#c9b38a'], 30); }
     }
     target = nearest();
     if (!S.introDone && dist(boar, { x: doorX, y: doorY }) < 26 && mode === 'play') endIntro();
@@ -1319,12 +1320,12 @@ function bodyOffset(e) {
   if (e.hop > 0) oy = -Math.sin((1 - e.hop / e.hopMax) * Math.PI) * 8; return [ox, oy];
 }
 function drawBoar() {
-  const [ox, oy] = bodyOffset(boar); if (boar.stumble > 0) { /* tumble wobble */ }
+  const [ox, oy] = bodyOffset(boar);
   const sx = Math.round(boar.x - cam.x + ox), sy = Math.round(boar.y - cam.y), f = boar.dir === 'right' ? 1 : -1;
   const wf = boar.moving ? Math.floor(boar.t * 8) % 2 : 0, bob = boar.moving && wf ? -1 : 0, yy = sy + oy + bob;
   ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fillRect(sx - 7, sy - 1, 14, 3);
   const body = '#8c5a3a', dk = '#5e3a22', belly = '#b57f56', pink = '#f0a8a8', tusk = '#fff6e0', eye = '#111';
-  const sc = boar.scared, legsDy = boar.stumble > 0 ? 1 : 0;
+  const sc = boar.scared, legsDy = 0;
   if (boar.dir === 'left' || boar.dir === 'right') {
     const p = mk(sx, yy, f), hd = boar.digging ? 3 + (Math.floor(time * 8) % 2) : 0;
     const jit = sc ? (Math.random() < .5 ? 1 : 0) : 0;
